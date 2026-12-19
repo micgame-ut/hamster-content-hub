@@ -1,0 +1,1117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Constellation Planner (content hub)</title>
+<meta name="claude:search" content="A route planner for a space game: pick real constellations for each phase, mark stars as levels, shops, planets, minibosses or the boss, and set which lines are the main route, forks, dashed links and secret paths. It checks every route from start to boss and shows Giant Ring gate angles in a constellation view and a zoomed flight view. Dark star-map look, like a level editor or node graph.">
+<style>
+:root{
+  --bg:#0b0a12; --panel:#14121f; --panel2:#1b1829; --line:#2c2840; --text:#ece6d6; --dim:#9a93ad; --faint:#5f5874;
+  --gold:#f5c542; --red:#ff5d5d; --cyan:#4fd6d0; --orange:#ff9a3c; --violet:#b48cff; --green:#7ee07e; --amber:#ffb347;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:13px/1.45 system-ui,Segoe UI,Roboto,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+button{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 10px;cursor:pointer}
+button:hover{border-color:var(--dim)}
+button.on{background:#3a3150;border-color:var(--gold);color:#fff}
+button.primary{background:#3b3015;border-color:var(--gold)}
+button:disabled{opacity:.4;cursor:default}
+input[type=text],input[type=number],select,textarea{background:#0f0d18;border:1px solid var(--line);border-radius:5px;padding:4px 6px}
+input[type=number]{width:54px}
+textarea{width:100%;resize:vertical;min-height:44px}
+h2{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);margin:0 0 8px}
+h3{font-size:12px;margin:12px 0 6px;color:var(--dim);text-transform:uppercase;letter-spacing:.06em}
+header{display:flex;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid var(--line);background:#0e0c17;position:sticky;top:0;z-index:5}
+header h1{font-size:16px;margin:0 12px 0 0;font-weight:600}
+header .sp{flex:1}
+#saved{color:var(--faint);font-size:12px}
+#phases{display:flex;gap:10px;padding:12px 16px;overflow-x:auto;border-bottom:1px solid var(--line)}
+.phase{min-width:250px;max-width:280px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px;cursor:pointer;flex:none}
+.phase.active{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold) inset}
+.phase .row{display:flex;gap:6px;align-items:center;margin:4px 0}
+.phase .row label{color:var(--dim);font-size:11px;min-width:58px}
+.phase .cname{font-weight:600;font-size:14px}
+.phase .badges{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.badge{font-size:11px;padding:1px 7px;border-radius:10px;border:1px solid var(--line);color:var(--dim)}
+.badge.err{color:var(--red);border-color:#5a2730}
+.badge.warn{color:var(--amber);border-color:#5a4524}
+.badge.ok{color:var(--green);border-color:#2f5530}
+.phase.add{display:flex;align-items:center;justify-content:center;min-width:120px;color:var(--dim);border-style:dashed}
+main{display:grid;grid-template-columns:300px minmax(420px,1fr) 360px;gap:0;height:calc(100vh - 250px);min-height:620px}
+aside,#editor{overflow:auto;padding:12px;border-right:1px solid var(--line)}
+#flow{border-right:0}
+#libtools{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+#libtools input[type=text]{flex:1;min-width:120px}
+.cat{display:grid;grid-template-columns:64px 1fr;gap:8px;padding:6px;border:1px solid transparent;border-radius:8px;margin-bottom:4px}
+.cat:hover{background:var(--panel);border-color:var(--line)}
+.cat.used{opacity:.55}
+.cat svg{background:#100e1a;border-radius:6px}
+.cat .nm{font-weight:600}
+.cat .st{color:var(--dim);font-size:11px}
+.cat .act{display:flex;gap:6px;align-items:center;margin-top:3px}
+.fit{font-size:10px;padding:0 6px;border-radius:8px;text-transform:uppercase;letter-spacing:.05em}
+.fit.good{background:#21401f;color:var(--green)}.fit.ok{background:#45391b;color:var(--amber)}.fit.poor{background:#3d1d23;color:var(--red)}
+#editor{display:flex;flex-direction:column;gap:8px}
+#tools{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+#tools .sep{width:1px;height:22px;background:var(--line);margin:0 4px}
+#mapwrap{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse at 50% 45%,#1d1630 0%,#0c0a14 70%);border:1px solid var(--line);border-radius:10px;position:relative}
+#map{width:100%;height:100%;max-height:100%;user-select:none;touch-action:none}
+#maptitle{position:absolute;top:8px;left:12px;font-size:15px;font-weight:600;pointer-events:none}
+#maptitle span{color:var(--dim);font-weight:400;margin-left:8px}
+#hintbar{color:var(--faint);font-size:11.5px}
+.kbd{display:inline-block;border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 4px;font-size:11px;color:var(--dim)}
+#legend{display:flex;gap:14px;flex-wrap:wrap;color:var(--dim);font-size:11.5px;align-items:center}
+#legend svg{vertical-align:middle}
+.insp .row{display:flex;gap:6px;align-items:center;margin:6px 0;flex-wrap:wrap}
+.insp .row>label{color:var(--dim);min-width:74px;font-size:12px}
+.insp input[type=range]{flex:1}
+.seg{display:flex;flex-wrap:wrap;gap:4px}
+.seg button{padding:3px 8px;font-size:12px}
+.chk{list-style:none;padding:0;margin:0}
+.chk li{padding:4px 0 4px 20px;position:relative;border-bottom:1px solid #1d1a2a}
+.chk li:before{position:absolute;left:2px;top:4px}
+.chk li.err:before{content:"✖";color:var(--red)}
+.chk li.warn:before{content:"▲";color:var(--amber)}
+.chk li.ok:before{content:"✔";color:var(--green)}
+.chk li.info:before{content:"•";color:var(--dim)}
+.chk li a{color:var(--cyan);cursor:pointer;text-decoration:underline dotted}
+table.stats{width:100%;border-collapse:collapse;font-size:12px}
+table.stats td,table.stats th{padding:3px 4px;border-bottom:1px solid #1d1a2a;text-align:left}
+table.stats th{color:var(--dim);font-weight:500}
+.good{color:var(--green)}.bad{color:var(--red)}.meh{color:var(--amber)}
+.route{display:flex;align-items:center;gap:6px;padding:3px 4px;border-radius:5px;cursor:pointer;font-size:12px}
+.route:hover,.route.pin{background:var(--panel2)}
+.route .seq{font-family:ui-monospace,Consolas,monospace;letter-spacing:.04em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
+.route .n{color:var(--dim);min-width:46px;text-align:right}
+#overview{padding:14px 16px 30px;border-top:1px solid var(--line)}
+#ovgrid{display:flex;gap:12px;flex-wrap:wrap}
+.ov{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px;width:230px}
+.ov .t{font-weight:600}.ov .s{color:var(--dim);font-size:11.5px}
+#help{position:fixed;inset:0;background:rgba(5,4,10,.78);display:none;align-items:center;justify-content:center;z-index:20}
+#help .box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px 24px;max-width:760px;max-height:86vh;overflow:auto}
+#help h2{margin-top:14px}
+#help p,#help li{color:#cfc8dc}
+.gate{display:block;margin:4px auto}
+.muted{color:var(--dim)}
+.small{font-size:11.5px}
+#toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#2a2340;border:1px solid var(--gold);padding:8px 14px;border-radius:8px;display:none;z-index:30}
+</style>
+</head>
+<body>
+<header>
+  <h1>Constellation Planner</h1>
+  <button id="bUndo" title="Ctrl+Z">Undo</button>
+  <button id="bRedo" title="Ctrl+Y">Redo</button>
+  <span class="sp"></span>
+  <span id="saved"></span>
+  <button id="bHelp">How it works</button>
+</header>
+
+<section id="phases"></section>
+
+<main>
+  <aside id="library">
+    <h2>Constellation library</h2>
+    <div id="libtools">
+      <input type="text" id="libSearch" placeholder="Search 88 constellations (English or Latin)">
+      <select id="libSort">
+        <option value="fit">Best fit for phase</option>
+        <option value="name">Name</option>
+        <option value="size">Most stars</option>
+        <option value="rank">Most famous</option>
+      </select>
+      <label class="small muted"><input type="checkbox" id="libHideUsed"> hide used</label>
+    </div>
+    <div class="small muted" id="libNote" style="margin-bottom:8px"></div>
+    <div id="libList"></div>
+  </aside>
+
+  <section id="editor">
+    <div id="tools">
+      <span class="seg"><button id="vSky" title="V: real sky orientation">Constellation view</button><button id="vFlight" title="V: turn the map so the line you arrived on points up">Flight view</button></span>
+      <span class="sep"></span>
+      <button id="tLink" title="L: draw a dashed link between two stars">Link tool</button>
+      <span class="sep"></span>
+      <button id="tAuto" title="Re-route from the current start and boss">Auto-route</button>
+      <button id="tAutoEnds" title="Pick start and boss as the two ends of the longest path, then route">Auto-route + pick ends</button>
+      <button id="tKinds" title="Suggest star kinds along the routes">Suggest kinds</button>
+      <span class="sep"></span>
+      <label class="small muted"><input type="checkbox" id="tLabels" checked> labels</label>
+      <label class="small muted"><input type="checkbox" id="tGates" checked> gate dials</label>
+      <label class="small muted"><input type="checkbox" id="tSecret" checked> count secret lines</label>
+    </div>
+    <div id="mapwrap"><div id="maptitle"></div><svg id="map" viewBox="0 0 1000 1000" preserveAspectRatio="xMidYMid meet"></svg></div>
+    <div id="legend"></div>
+    <div id="hintbar"></div>
+  </section>
+
+  <aside id="flow">
+    <div id="inspector" class="insp"></div>
+    <h3>Flow checks</h3>
+    <ul class="chk" id="checks"></ul>
+    <h3>Route lengths vs phase targets</h3>
+    <div id="stats"></div>
+    <h3>Every route, start to boss <span class="muted small" id="routeCount"></span></h3>
+    <div id="routes"></div>
+  </aside>
+</main>
+
+<section id="overview">
+  <h2>Run overview</h2>
+  <div class="row" style="display:flex;gap:8px;align-items:center;margin-bottom:6px"><label class="small">Jump time</label><input type="number" id="jumpSec" min="5" step="5" style="width:70px"><span class="small muted">seconds per jump at no speed: every star-to-star flight is one level of this length, whatever the distance on the map. Speed shortens it in game. 60 is a placeholder until playtests.</span></div>
+  <div class="small muted" id="ovTotal" style="margin-bottom:10px"></div>
+  <div id="ovgrid"></div>
+</section>
+
+<div id="help"><div class="box">
+  <h2 style="margin-top:0">How the route map works</h2>
+  <p>Each <b>phase</b> is one constellation. The run starts on the <b>start star</b> and ends at the <b>boss star</b>; every star on the way is one stop. Lines are one-way, and the arrow shows the direction of travel.</p>
+  <ul>
+    <li><b>Level</b> (plain dot): play a level. At a Level star the player keeps following the Main line (or the line marked <b>keep following</b>, <span class="kbd">C</span>) unless they take a <b>Giant Ring gate</b>. Every other line leaving the star is one gate, so the boss can be reached without taking any gate. The <b>start star</b> never has gates: if several lines leave it, the game picks one at random. A gate sits where its line points in Flight view: 90° is forward, along the line you arrived on. Gates must stay at least 70° apart. To place a gate by hand, select the fork star and drag its numbered gate round the dial or type an angle (Alt while dragging turns off the 5° snap). <b>Auto</b> puts it back.</li>
+    <li><b>Miniboss / Shop / Planet</b>: pitstops. They load the pitstop scene, and a fork leaving one is <b>picked on the map</b>.</li>
+    <li><b>Boss</b>: ends the phase. Nothing may leave it.</li>
+    <li><b>Portal</b> (<span class="kbd">6</span>): portals come in pairs, each pair with its own colour and shape (a dotted arc joins them). Each pair is one-way, with an <b>entrance</b> and an <b>exit</b> (the arrow on the arc; set it in the inspector). Flying into the entrance is a normal jump, then the player is teleported to the exit: instant, no flight time, not a level, and the exit isn't counted as a stop. Reached by a line instead, the exit is an ordinary star the player flies past. An entrance whose exit was already visited does nothing.</li>
+  </ul>
+  <p><b>Planets and boss stars:</b> each level flies toward a planet with a randomly generated look, and a phase's boss ending is a star (a sun). Neither is set here: a phase has a <b>Theme</b> instead of a world.</p>
+  <p><b>Timing:</b> every jump from one star to the next is one level of the same length, whatever the distance on the map: <b>Jump time</b> (default 60 s at no speed; speed shortens it in game). Start → Shop → Planet is 2 jumps = 2:00. Time at a pitstop isn't counted.</p>
+  <h2>Line kinds</h2>
+  <ul>
+    <li><b>Main</b>: the default path from start to boss. Exactly one Main line leaves each star on it.</li>
+    <li><b>Side</b>: the constellation's other lines, which act as forks.</li>
+    <li><b>Link</b> (dashed): a connection that is <i>not</i> part of the constellation figure. Use it to lead a dead end back onto the route.</li>
+    <li><b>Secret</b> (dotted violet): hidden until its feat key unlocks it (for example <code>warp-perfect</code>).</li>
+    <li><b>Two-way</b> (arrows both ways, <span class="kbd">D</span>): any Side, Link or Secret line can be flown in either direction, depending on where the player comes from. No star is visited twice in a phase, so a two-way line never leads back. Each end has its own gate angle and keep-following setting.</li>
+    <li><b>Decor</b> (very faint): drawn as part of the figure but never travelled. This needs a new line kind in the game before it can be used.</li>
+  </ul>
+  <h2>Editing</h2>
+  <ul>
+    <li>Click a star or line to edit it in the inspector. Drag a star to nudge it, and Esc deselects.</li>
+    <li>Star kinds: <span class="kbd">1</span> Level, <span class="kbd">2</span> Miniboss, <span class="kbd">3</span> Shop, <span class="kbd">4</span> Planet, <span class="kbd">5</span> Boss, <span class="kbd">6</span> Portal. <span class="kbd">S</span> sets the start and <span class="kbd">B</span> sets the boss star.</li>
+    <li>Line kinds: <span class="kbd">Q</span> Main, <span class="kbd">W</span> Side, <span class="kbd">E</span> Link, <span class="kbd">R</span> Secret, <span class="kbd">T</span> Decor. <span class="kbd">F</span> flips the direction, <span class="kbd">D</span> makes a line two-way, <span class="kbd">C</span> makes a side line the keep-following line, and <span class="kbd">Del</span> removes the line.</li>
+    <li><span class="kbd">L</span> or Shift+click: link tool. Click two stars to add a dashed Link from the first to the second.</li>
+    <li><b>Constellation view</b> shows the real sky orientation. <b>Flight view</b> (<span class="kbd">V</span>) turns the map so the line you arrived on at the selected star points up (the player's forward) and zooms in on the stars up to 2 steps away. Stars further out fade. Gate dials always read 90° = forward, so in Flight view each auto gate sits exactly where its line points.</li>
+    <li><b>Auto-route</b> makes the Main line the shortest path from start to boss. It points every other line away from the start and adds dashed Links from dead ends.</li>
+  </ul>
+  <h2>Getting it into the game</h2>
+  <p>A phase can hold <b>several constellations</b>. Add more from the library and the game picks one at random each run, by each constellation's <b>random weight</b>. Switch between them on the phase card.</p>
+  <p><b>Save</b> and <b>Open PR</b> are in the hub's top bar. When the pull request is merged, Unity writes the plan into the <code>SO_RouteMap_*</code> constellation assets and the route map config by itself.</p>
+  <p style="text-align:right"><button id="bHelpClose">Close</button></p>
+</div></div>
+<div id="toast"></div>
+
+<script>
+// Content hub edition: the hub posts { type:'planner:init', data (route_plan.json), catalogs } after this page says it is ready.
+// Every edit posts { type:'planner:changed', data } back; the hub saves drafts. Nothing about the game is stored in this file.
+window.addEventListener('message', function onInit(ev) {
+if (ev.source !== parent || !ev.data || ev.data.type !== 'planner:init') return; // sandboxed: the page has no origin of its own
+window.removeEventListener('message', onInit);
+const HUB = ev.data;
+const CATALOG = (HUB.catalogs && HUB.catalogs.star_catalog) || [];
+const SEED = [];
+
+const STORE = 'hamster.constellationPlanner.v1';
+const KINDS = ['Level','Miniboss','Shop','Planet','Boss','Portal'];
+const KIND = {
+  Level:{c:'#efe6d0',l:'',key:'1'}, Miniboss:{c:'#ff5d5d',l:'M',key:'2'}, Shop:{c:'#f5c542',l:'$',key:'3'},
+  Planet:{c:'#4fd6d0',l:'P',key:'4'}, Boss:{c:'#ff9a3c',l:'B',key:'5'}, Portal:{c:'#ff5fd2',l:'◆',key:'6'}
+};
+// Portals come in pairs: arriving at one teleports the player to its partner. Each pair has its own colour and shape.
+const PAIR_COLORS = ['#ff5fd2','#5fe1ff','#b7ff5f','#ffa14a','#a98bff','#ffe45f'];
+const PAIR_NAMES = ['diamond','triangle','square','star','plus','hexagon'];
+const pairColor = k => PAIR_COLORS[k % PAIR_COLORS.length];
+function pairShape(k, r, fill){
+  const t = k % PAIR_NAMES.length, P = pts => '<polygon points="' + pts.map(([x,y]) => (x*r).toFixed(1) + ',' + (y*r).toFixed(1)).join(' ') + '" fill="' + fill + '"/>';
+  if (t === 0) return P([[0,-1],[.8,0],[0,1],[-.8,0]]);
+  if (t === 1) return P([[0,-1],[.95,.75],[-.95,.75]]);
+  if (t === 2) return P([[-.75,-.75],[.75,-.75],[.75,.75],[-.75,.75]]);
+  if (t === 3){ const s = []; for (let i = 0; i < 10; i++){ const a = -Math.PI/2 + i*Math.PI/5, m = i % 2 ? .42 : 1; s.push([Math.cos(a)*m, Math.sin(a)*m]); } return P(s); }
+  if (t === 4) return P([[-.3,-1],[.3,-1],[.3,-.3],[1,-.3],[1,.3],[.3,.3],[.3,1],[-.3,1],[-.3,.3],[-1,.3],[-1,-.3],[-.3,-.3]]);
+  const s = []; for (let i = 0; i < 6; i++){ const a = i*Math.PI/3; s.push([Math.cos(a)*.9, Math.sin(a)*.9]); } return P(s);
+}
+const pairMembers = (c, k) => c.stars.map((s, i) => i).filter(i => c.stars[i].kind === 'Portal' && c.stars[i].portal === k);
+function portalPartner(c, i){ const s = c.stars[i]; if (!s || s.kind !== 'Portal') return -1; const m = pairMembers(c, s.portal); return m.length === 2 ? m[0] === i ? m[1] : m[0] : -1; }
+// Portals are one-way: the entrance teleports to the exit. Reached by a line, the exit is an ordinary star the player flies past.
+// The exit is the member marked exit, else the one farther from the start (line hops, either direction), else the later one.
+function portalExit(c, k){ const m = pairMembers(c, k); if (m.length !== 2) return -1; const x = m.find(i => c.stars[i].exit); if (x !== undefined) return x;
+  const n = c.stars.length, adj = Array.from({length:n}, () => []); c.lines.forEach(l => { if (l.kind !== 'Decor'){ adj[l.a].push(l.b); adj[l.b].push(l.a); } });
+  const d = new Array(n).fill(Infinity), q = []; if (c.start >= 0 && c.start < n){ d[c.start] = 0; q.push(c.start); }
+  for (let h = 0; h < q.length; h++) for (const v of adj[q[h]]) if (d[v] === Infinity){ d[v] = d[q[h]] + 1; q.push(v); }
+  return d[m[0]] > d[m[1]] ? m[0] : m[1]; }
+function portalTarget(c, i){ const p = portalPartner(c, i); return p >= 0 && portalExit(c, c.stars[i].portal) === p ? p : -1; }
+const PIT = new Set(['Miniboss','Shop','Planet']);
+const LKINDS = ['Main','Side','Link','Secret','Decor'];
+const LKEY = {Main:'Q',Side:'W',Link:'E',Secret:'R',Decor:'T'};
+const LSTYLE = {
+  Main:{c:'#f5d77a',w:4,d:'',o:1}, Side:{c:'#cfc6e0',w:2.4,d:'',o:.85}, Link:{c:'#cfc6e0',w:2.2,d:'10 8',o:.8},
+  Secret:{c:'#b48cff',w:2.4,d:'2 7',o:.95}, Decor:{c:'#8a82a3',w:1.4,d:'',o:.3}
+};
+const GATE_MIN_APART = 70, ROUTE_CAP = 2000;
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+
+let state, sel = null, linkFrom = null, linkTool = false, hoverRoute = null, pinRoute = null;
+let showLabels = true, showGates = true, countSecret = true;
+const undoStack = [], redoStack = [];
+
+/* ---------- catalog metrics ---------- */
+function graphOf(n, edges){ const adj = Array.from({length:n}, () => []); for (const [a,b] of edges){ adj[a].push(b); adj[b].push(a); } return adj; }
+function bfs(adj, s){ const d = new Array(adj.length).fill(-1), prev = new Array(adj.length).fill(-1); d[s] = 0; const q = [s];
+  for (let i = 0; i < q.length; i++){ const u = q[i]; for (const v of adj[u]) if (d[v] < 0){ d[v] = d[u] + 1; prev[v] = u; q.push(v); } } return {d, prev}; }
+function components(adj){ const seen = new Array(adj.length).fill(false); let c = 0;
+  for (let i = 0; i < adj.length; i++) if (!seen[i]){ c++; const st = [i]; seen[i] = true; while (st.length){ const u = st.pop(); for (const v of adj[u]) if (!seen[v]){ seen[v] = true; st.push(v); } } } return c; }
+for (const c of CATALOG){
+  const adj = graphOf(c.stars.length, c.edges);
+  let diam = 0;
+  for (let i = 0; i < adj.length; i++){ const {d} = bfs(adj, i); for (const x of d) if (x > diam) diam = x; }
+  c.spine = diam + 1;
+  c.forks = adj.filter(a => a.length >= 3).length;
+  c.loops = c.edges.length - c.stars.length + components(adj);
+  c.parts = components(adj);
+}
+
+/* ---------- state ---------- */
+function configFromCatalog(cat){
+  const cfg = { catalogId:cat.id, name:cat.name, boss:'', weight:1, rotation:0, mirror:false, gap:0.09, start:-1, bossStar:-1,
+    stars:cat.stars.map(s => ({ label:s.n, bx:s.x, by:s.y, kind:'Level', scene:'', dx:0, dy:0, mag:s.m })),
+    lines:cat.edges.map(([a,b]) => ({ a, b, kind:'Side', key:'', custom:false })) };
+  autoRoute(cfg, true);
+  suggestKinds(cfg);
+  return cfg;
+}
+// v1 phases held one "config"; v2 phases hold a pool the game picks from at random (by weight)
+function normalizeState(s){
+  s.version = 2;
+  if (!(s.jumpSeconds > 0)) s.jumpSeconds = 60;
+  for (const p of s.phases){
+    if (!Array.isArray(p.pool)){ p.pool = p.config ? [p.config] : []; }
+    delete p.config;
+    for (const c of p.pool) if (!(c.weight > 0)) c.weight = 1;
+    p.cur = clamp(p.cur | 0, 0, Math.max(0, p.pool.length - 1));
+  }
+  s.active = clamp(s.active | 0, 0, Math.max(0, s.phases.length - 1));
+  return s;
+}
+function load(){
+  const d = HUB.data || {};
+  return normalizeState(JSON.parse(JSON.stringify(d.editor || { version:2, active:0, jumpSeconds:d.jumpSeconds || 60, phases:[] })));
+}
+let postTimer = null;
+/** Sends the plan to the hub (which tracks changes and saves drafts). */
+function save(){
+  clearTimeout(postTimer);
+  postTimer = setTimeout(() => parent.postMessage({ type:'planner:changed', data:buildPlan() }, '*'), 250);
+}
+function snapshot(){ undoStack.push(JSON.stringify(state)); if (undoStack.length > 100) undoStack.shift(); redoStack.length = 0; }
+function mutate(fn){ snapshot(); fn(); save(); render(); }
+function undo(){ if (!undoStack.length) return; redoStack.push(JSON.stringify(state)); state = JSON.parse(undoStack.pop()); sel = null; save(); render(); }
+function redo(){ if (!redoStack.length) return; undoStack.push(JSON.stringify(state)); state = JSON.parse(redoStack.pop()); sel = null; save(); render(); }
+const phase = () => state.phases[state.active];
+const cfg = () => (phase() && phase().pool[phase().cur]) || null;
+// one jump (star to star, whatever the distance) = one level of jumpSeconds at no speed; speed shortens it in game
+const fmtTime = s => { s = Math.round(s); const m = Math.floor(s / 60), r = s % 60; return m + ':' + (r < 10 ? '0' : '') + r; };
+const jumpTime = n => n * (state.jumpSeconds || 60);
+const poolWeight = p => p.pool.reduce((s, c) => s + (c.weight > 0 ? c.weight : 0), 0);
+const chance = (p, c) => { const w = poolWeight(p); return w > 0 ? Math.round(100 * c.weight / w) : 0; };
+
+/* ---------- layout ---------- */
+function layout(c){
+  const th = c.rotation * Math.PI / 180;
+  let p = c.stars.map(s => { let x = s.bx - .5, y = s.by - .5; if (c.mirror) x = -x; return [x*Math.cos(th) - y*Math.sin(th), x*Math.sin(th) + y*Math.cos(th)]; });
+  if (!p.length) return {pos:[], base:[]};
+  let mnx = Infinity, mny = Infinity, mxx = -Infinity, mxy = -Infinity;
+  for (const [x,y] of p){ mnx = Math.min(mnx,x); mxx = Math.max(mxx,x); mny = Math.min(mny,y); mxy = Math.max(mxy,y); }
+  const span = Math.max(mxx - mnx, mxy - mny) || 1, ox = (1 - (mxx - mnx)/span)/2, oy = (1 - (mxy - mny)/span)/2;
+  p = p.map(([x,y]) => [.08 + .84*(ox + (x - mnx)/span), .08 + .84*(oy + (y - mny)/span)]);
+  const g = c.gap;
+  for (let it = 0; it < 80 && g > 0; it++){
+    let moved = false;
+    for (let i = 0; i < p.length; i++) for (let j = i+1; j < p.length; j++){
+      let dx = p[j][0] - p[i][0], dy = p[j][1] - p[i][1], d = Math.hypot(dx, dy);
+      if (d < g){ if (d < 1e-6){ dx = 1; dy = 0; d = 1e-6; } const push = (g - d)/2, ux = dx/d, uy = dy/d;
+        p[i][0] -= ux*push; p[i][1] -= uy*push; p[j][0] += ux*push; p[j][1] += uy*push; moved = true; }
+    }
+    if (!moved) break;
+  }
+  const base = p.map(([x,y]) => [clamp(x,.03,.97), clamp(y,.03,.97)]);
+  const pos = base.map(([x,y],i) => [clamp(x + (c.stars[i].dx||0), .02, .98), clamp(y + (c.stars[i].dy||0), .02, .98)]);
+  return {pos, base};
+}
+
+/* ---------- routing ---------- */
+function undirected(c, kinds){ const adj = Array.from({length:c.stars.length}, () => []);
+  c.lines.forEach(l => { if (!kinds || kinds.has(l.kind)){ adj[l.a].push(l.b); adj[l.b].push(l.a); } }); return adj; }
+function autoRoute(c, pickEnds){
+  const figure = new Set(['Main','Side','Secret','Decor']);
+  c.lines = c.lines.filter(l => !(l.custom && l.kind === 'Link'));
+  const adj = undirected(c, figure);
+  const n = c.stars.length; if (!n) return;
+  const {pos} = layout(c);
+  if (pickEnds || c.start < 0 || c.bossStar < 0 || c.start === c.bossStar){
+    let best = [0,0,-1];
+    for (let i = 0; i < n; i++){ const {d} = bfs(adj, i); d.forEach((x,j) => { if (x > best[2] || (x === best[2] && Math.abs(pos[i][1]-pos[j][1]) > Math.abs(pos[best[0]][1]-pos[best[1]][1]))) best = [i,j,x]; }); }
+    let [a,b] = best; if (pos[a][1] > pos[b][1]) [a,b] = [b,a];
+    c.start = a; c.bossStar = b;
+  }
+  const fromStart = bfs(adj, c.start), fromBoss = bfs(adj, c.bossStar);
+  const main = new Set(); { let v = c.bossStar; while (v >= 0 && v !== c.start){ const u = fromStart.prev[v]; if (u < 0) break; main.add(u + '>' + v); v = u; } }
+  // One strict order (steps from start, then nearer the boss, boss last): every line points up the order, so no loops.
+  const order = i => i === c.bossStar ? Infinity : fromStart.d[i] < 0 ? -Infinity : fromStart.d[i] * 1000 - fromBoss.d[i] + i * 1e-3;
+  for (const l of c.lines){
+    if (l.kind === 'Decor') continue;
+    if (order(l.a) > order(l.b)){ const t = l.a; l.a = l.b; l.b = t; }
+    l.kind = main.has(l.a + '>' + l.b) ? 'Main' : (l.kind === 'Secret' ? 'Secret' : 'Side');
+  }
+  // dead ends: dashed link onward to the nearest main star further up the order (the boss if none)
+  const out = Array.from({length:n}, () => 0); c.lines.forEach(l => { if (l.kind !== 'Decor') out[l.a]++; });
+  const mainStars = new Set([c.start]); c.lines.forEach(l => { if (l.kind === 'Main'){ mainStars.add(l.a); mainStars.add(l.b); } });
+  for (let i = 0; i < n; i++){
+    if (i === c.bossStar || out[i] > 0 || fromStart.d[i] < 0) continue;
+    let best = c.bossStar, bd = Infinity;
+    for (const m of mainStars){ if (m === i || !(order(m) > order(i))) continue;
+      const e = Math.hypot(pos[m][0]-pos[i][0], pos[m][1]-pos[i][1]);
+      if (e < bd){ bd = e; best = m; } }
+    c.lines.push({ a:i, b:best, kind:'Link', key:'', custom:true });
+  }
+}
+function suggestKinds(c){
+  const n = c.stars.length; if (!n || c.start < 0 || c.bossStar < 0) return;
+  c.stars.forEach(s => s.kind = 'Level');
+  c.stars[c.bossStar].kind = 'Boss';
+  const path = [c.start]; { let v = c.start, guard = 0; while (v !== c.bossStar && guard++ < n){ const l = c.lines.find(l => l.a === v && l.kind === 'Main'); if (!l) break; v = l.b; path.push(v); } }
+  const inner = path.slice(1, -1);
+  if (inner.length >= 2) c.stars[inner[Math.floor(inner.length * .45)]].kind = 'Shop';
+  if (inner.length >= 4) c.stars[inner[Math.min(inner.length - 1, Math.floor(inner.length * .8))]].kind = 'Miniboss';
+  const onMain = new Set(path);
+  const fig = c.lines.filter(l => !l.custom && l.kind !== 'Decor');
+  const deg = new Array(n).fill(0); fig.forEach(l => { deg[l.a]++; deg[l.b]++; });
+  let planets = 0;
+  for (let i = 0; i < n; i++) if (!onMain.has(i) && deg[i] === 1 && planets < 3){ c.stars[i].kind = 'Planet'; planets++; }
+}
+
+/* ---------- analysis ---------- */
+// Lines become directed edges E: edge i (< lines.length) is line i as drawn; a two-way line adds a reverse edge after them.
+// Routes never revisit a star, so a two-way line is flown in whichever direction the player reaches it from.
+function edgesOf(c){
+  const E = c.lines.map((l,i) => ({ a:l.a, b:l.b, li:i, rev:false, kind:l.kind, gate:l.gate, cont:!!l.cont, both:!!l.both && l.kind !== 'Main' }));
+  c.lines.forEach((l,i) => { if (l.both && l.kind !== 'Main') E.push({ a:l.b, b:l.a, li:i, rev:true, kind:l.kind, gate:l.gateRev, cont:!!l.contRev, both:true }); });
+  // portal pairs teleport entrance to exit (not a line, not a level, no flight time)
+  E.pq = c.stars.map((s, i) => portalPartner(c, i));
+  E.pp = c.stars.map((s, i) => portalTarget(c, i));
+  E.pp.forEach((p, i) => { if (p >= 0) E.push({ a:i, b:p, li:-1, rev:false, kind:'Teleport', tp:true, both:false }); });
+  return E;
+}
+function analyze(c, ph){
+  const lk = i => link(i, c);
+  const n = c.stars.length, res = { errors:[], warns:[], oks:[], infos:[], routes:[], truncated:false, forks:[], cycle:false };
+  const travel = l => l.kind === 'Main' || l.kind === 'Side' || l.kind === 'Link' || l.kind === 'Teleport' || (l.kind === 'Secret' && countSecret);
+  const E = edgesOf(c); res.E = E;
+  const out = Array.from({length:n}, () => []), inn = Array.from({length:n}, () => []);
+  // a two-way line never leads out of the boss star (the boss ends the phase) or back into the start
+  E.forEach((e,i) => { if (travel(e) && !((e.rev || e.tp) && (e.a === c.bossStar || e.b === c.start))){ out[e.a].push(i); inn[e.b].push(i); } });
+  res.out = out; res.inn = inn;
+  const S = c.start, B = c.bossStar;
+  if (S < 0 || S >= n) res.errors.push('No start star set. Select a star and press S.');
+  if (B < 0 || B >= n) res.errors.push('No boss star set. Select a star and press B.');
+  if (S >= 0 && S === B) res.errors.push('Start and boss are the same star.');
+  if (B >= 0 && B < n && c.stars[B].kind !== 'Boss') res.warns.push('The boss star is marked ' + c.stars[B].kind + ', not Boss.');
+  c.stars.forEach((s,i) => { if (s.kind === 'Boss' && i !== B) res.warns.push(lk(i) + ' is marked Boss but isn\'t the phase\'s boss star.'); });
+  if (S >= 0 && S < n && PIT.has(c.stars[S].kind)) res.warns.push('The start star is a pitstop (' + c.stars[S].kind + '). The run starts in a level.');
+  // portal pairs
+  const pairs = new Map(); c.stars.forEach((s, i) => { if (s.kind === 'Portal'){ const k = s.portal | 0; if (!pairs.has(k)) pairs.set(k, []); pairs.get(k).push(i); } });
+  for (const [k, m] of pairs){
+    if (m.length === 1) res.warns.push('Portal ' + lk(m[0]) + ' (' + PAIR_NAMES[k % PAIR_NAMES.length] + ') has no partner yet. Mark another star as a portal in the same pair.');
+    if (m.length > 2) res.errors.push('Portal pair ' + PAIR_NAMES[k % PAIR_NAMES.length] + ' has ' + m.length + ' stars: ' + m.map(i => lk(i)).join(', ') + '. A pair is exactly two.');
+    if (m.includes(S)) res.errors.push('The start star can' + "\x27" + 't be a portal.');
+  }
+  if (pairs.size) res.infos.push(pairs.size + ' portal pair' + (pairs.size === 1 ? '' : 's') + ': arriving at one teleports the player to its partner (one-way, entrance to exit: instant, no flight time, not a level), and the run continues from the exit. Reached by a line, an exit is an ordinary star the player flies past.');
+  if (res.errors.length) return res;
+  // loops of one-way lines (two-way lines are fine: a star is never visited twice)
+  const color = new Array(n).fill(0);
+  const dfs = u => { color[u] = 1; for (const ei of out[u]){ if (E[ei].both || E[ei].tp) continue; const v = E[ei].b; if (color[v] === 1) return true; if (color[v] === 0 && dfs(v)) return true; } color[u] = 2; return false; };
+  for (let i = 0; i < n && !res.cycle; i++) if (color[i] === 0 && dfs(i)) res.cycle = true;
+  if (res.cycle) res.errors.push('One-way lines form a loop. Flip a line in the loop, or make one of them two-way (D).');
+  // reach
+  const reach = new Array(n).fill(false), q = [S]; reach[S] = true;
+  while (q.length){ const u = q.pop(); for (const ei of out[u]){ const v = E[ei].b; if (!reach[v]){ reach[v] = true; q.push(v); } } }
+  const back = new Array(n).fill(false), q2 = [B]; back[B] = true;
+  while (q2.length){ const u = q2.pop(); for (const ei of inn[u]){ const v = E[ei].a; if (!back[v]){ back[v] = true; q2.push(v); } } }
+  const used = new Array(n).fill(false); E.forEach(e => { if (travel(e)){ used[e.a] = true; used[e.b] = true; } });
+  if (!reach[B]) res.errors.push('The boss can\'t be reached from the start.');
+  const unreachable = [], traps = [], decor = [];
+  for (let i = 0; i < n; i++){
+    if (!used[i]){ decor.push(i); continue; }
+    if (!reach[i]) unreachable.push(i); else if (!back[i]) traps.push(i);
+  }
+  if (unreachable.length) res.warns.push('Never visited (no way in from the start): ' + unreachable.map(i => lk(i)).join(', '));
+  if (traps.length) res.errors.push('Dead end, no way on to the boss: ' + traps.map(i => lk(i)).join(', ') + '. Add a dashed Link onward.');
+  if (decor.length) res.infos.push('Decoration only (no route lines): ' + decor.map(i => lk(i)).join(', '));
+  if (out[B].length) res.errors.push('Lines leave the boss star. The boss must end the phase.');
+  // main
+  const main = [S]; let v = S, mainOk = true, guard = 0;
+  while (v !== B && guard++ <= n){
+    const m = out[v].filter(ei => E[ei].kind === 'Main');
+    if (m.length !== 1){ mainOk = false; res.errors.push(m.length ? lk(v) + ' has ' + m.length + ' Main lines leaving it. There must be exactly one.' : 'The Main line stops at ' + lk(v) + ' before the boss.'); break; }
+    v = E[m[0]].b; if (main.includes(v)){ mainOk = false; break; } main.push(v);
+    const pp = E.pp[v]; if (pp >= 0 && v !== B && !main.includes(pp)){ main.push(pp); v = pp; }
+  }
+  res.main = main;
+  if (mainOk && v === B) res.oks.push('Main line runs start to boss: ' + main.length + ' stars.');
+  res.mainOk = mainOk && v === B;
+  if (res.mainOk) res.oks.push('The boss can be reached without taking a single gate (follow the Main line).');
+  // keep-following edge among the ways on: the Main line, else one marked keep-following, else the only one
+  const pickDef = avail => { let d = avail.find(ei => E[ei].kind === 'Main'); if (d === undefined) d = avail.find(ei => E[ei].cont); if (d === undefined && avail.length === 1) d = avail[0]; return d === undefined ? -1 : d; };
+  const defAll = out.map(o => pickDef(o.filter(ei => !E[ei].tp)));
+  // forks as seen arriving along the main (or first one-way) line in: at a level star every way on except the keep-following one is a Giant Ring gate
+  const {pos} = layout(c);
+  res.def = new Array(n).fill(-1);
+  res.arrival = new Array(n).fill(-1);
+  for (let i = 0; i < n; i++){
+    const hl = headingLine(E, i, out, inn, defAll, S);
+    const arrival = hl >= 0 && E[hl].b === i ? E[hl].a : -1; res.arrival[i] = arrival;
+    const avail = out[i].filter(ei => !E[ei].tp && E[ei].b !== arrival);
+    res.def[i] = pickDef(avail);
+    if (avail.length < 2 || i === B) continue;
+    const k = c.stars[i].kind;
+    // the start star never offers a choice: if several lines leave it, the game picks one at random
+    const f = { star:i, type: i === S ? 'random' : PIT.has(k) ? 'pick' : 'gate', branches:[], cont:res.def[i], arrival };
+    if (f.type === 'gate'){
+      const hd = hl < 0 ? [0,1] : dir(pos, E[hl]);
+      for (const ei of avail){
+        if (ei === f.cont) continue;
+        const rel = signedAngle(hd, dir(pos, E[ei]));
+        const auto = ((90 + rel) % 360 + 360) % 360, g = E[ei].gate;
+        const manual = typeof g === "number" && isFinite(g);
+        f.branches.push({ line:ei, to:E[ei].b, kind:E[ei].kind, angle: manual ? ((g % 360) + 360) % 360 : auto, auto, manual });
+      }
+      for (let a = 0; a < f.branches.length; a++) for (let b = a+1; b < f.branches.length; b++){
+        const d = Math.abs(((f.branches[a].angle - f.branches[b].angle) % 360 + 540) % 360 - 180);
+        if (d < GATE_MIN_APART){ f.tooClose = true; }
+      }
+      if (f.tooClose) res.warns.push('Giant Ring gates at ' + lk(i) + ' are under ' + GATE_MIN_APART + '° apart (the game spreads them, so they won\'t match the map).');
+      if (inn[i].length > 1 && f.branches.length) res.infos.push('Gates at ' + lk(i) + ' are shown for arriving from ' + (arrival >= 0 ? lk(arrival) : 'the start') + '. Arriving another way changes them: the game uses the line actually flown in on.');
+    } else f.branches = avail.map(ei => ({ line:ei, to:E[ei].b, kind:E[ei].kind }));
+    res.forks.push(f);
+  }
+  const gateCount = res.forks.reduce((s, f) => s + (f.type === 'gate' ? f.branches.length : 0), 0), picks = res.forks.filter(f => f.type === 'pick').length;
+  res.infos.push(gateCount + ' Giant Ring gate' + (gateCount === 1 ? '' : 's') + ' at level stars, ' + picks + ' fork' + (picks === 1 ? '' : 's') + ' picked on the map.');
+  if (out[S].length > 1) res.infos.push('The start forks ' + out[S].length + ' ways: the game picks one at random (equal odds), so there is no gate at the start.');
+  const twoWay = c.lines.filter(l => l.both && l.kind !== 'Main').length;
+  if (twoWay) res.infos.push(twoWay + ' two-way line' + (twoWay === 1 ? '' : 's') + ': flown in whichever direction the player reaches them from. No star is visited twice in a phase.');
+  // secrets
+  c.lines.forEach(l => { if (l.kind === 'Secret' && !l.key) res.warns.push('A secret line from ' + lk(l.a) + ' has no feat key.'); });
+  const secretCount = c.lines.filter(l => l.kind === 'Secret').length;
+  if (secretCount) res.infos.push(secretCount + ' secret line' + (secretCount === 1 ? '' : 's') + (countSecret ? ' (counted in routes)' : ' (not counted in routes)') + '.');
+  // routes: every walk from the start that never revisits a star; walks that run out of ways on are "stuck"
+  if (!res.cycle && reach[B]){
+    const visited = new Uint8Array(n), pathS = [S], pathE = [], trapSet = new Set(traps), stuck = new Map(), noDef = new Map();
+    let steps = 0, gates = 0;
+    const walk = (u, from, tpIn) => {
+      if (res.routes.length >= ROUTE_CAP || ++steps > 60000){ res.truncated = true; return; }
+      if (u === B){ res.routes.push({ stars:pathS.slice(), lines:pathE.slice(), gates }); return; }
+      // arriving at a portal entrance by line teleports to its exit (unless the exit was already visited)
+      const pp = E.pp[u];
+      if (pp >= 0 && !tpIn && !visited[pp]){ const te = out[u].find(ei => E[ei].tp); if (te !== undefined){ visited[pp] = 1; pathS.push(pp); pathE.push(te); walk(pp, u, true); visited[pp] = 0; pathS.pop(); pathE.pop(); return; } }
+      const avail = out[u].filter(ei => !E[ei].tp && !visited[E[ei].b]);
+      if (!avail.length){ if (!trapSet.has(u) && !stuck.has(u)) stuck.set(u, from); return; }
+      const choice = u !== S && !PIT.has(c.stars[u].kind) && avail.length > 1;
+      const d = choice ? pickDef(avail) : -1;
+      if (choice && d < 0 && !noDef.has(u + '<' + from)) noDef.set(u + '<' + from, [u, from]);
+      for (const ei of avail){
+        const w = E[ei].b, g = choice && ei !== d ? 1 : 0;
+        visited[w] = 1; pathS.push(w); pathE.push(ei); gates += g;
+        walk(w, u, false);
+        visited[w] = 0; pathS.pop(); pathE.pop(); gates -= g;
+      }
+    };
+    visited[S] = 1; walk(S, -1, false);
+    if (stuck.size) res.errors.push('The player can get stuck at ' + [...stuck].map(([u, f]) => lk(u) + (f >= 0 ? ' (arriving from ' + lk(f) + ')' : '')).join(', ') + ': every way on leads to a star already visited.');
+    for (const [u, f] of noDef.values()) res.warns.push('Arriving at ' + lk(u) + (f >= 0 ? ' from ' + lk(f) : '') + ', no line to keep following when no gate is taken. Select one and press C.');
+  }
+  for (const r of res.routes){
+    r.jumps = r.lines.filter(ei => !E[ei].tp).length;
+    r.teleports = r.lines.length - r.jumps;
+    r.len = r.stars.length - r.teleports;
+    r.pits = r.stars.filter(i => PIT.has(c.stars[i].kind)).length;
+    r.levels = r.stars.filter(i => c.stars[i].kind === 'Level').length;
+    r.mini = r.stars.filter(i => c.stars[i].kind === 'Miniboss').length;
+    r.shops = r.stars.filter(i => c.stars[i].kind === 'Shop').length;
+    r.planets = r.stars.filter(i => c.stars[i].kind === 'Planet').length;
+    r.secret = r.lines.some(ei => E[ei].kind === 'Secret');
+    r.chance = out[S].length > 1 ? 1 / out[S].length : 1;
+    r.ok = r.len >= ph.tMin && r.len <= ph.tMax && r.pits >= ph.pMin;
+  }
+  const bad = res.routes.filter(r => !r.ok).length;
+  if (res.routes.length && !bad) res.oks.push('All ' + res.routes.length + ' routes are ' + ph.tMin + '–' + ph.tMax + ' stars long with at least ' + ph.pMin + ' pitstop' + (ph.pMin === 1 ? '' : 's') + '.');
+  else if (bad) res.warns.push(bad + ' of ' + res.routes.length + ' routes miss the phase targets (' + ph.tMin + '–' + ph.tMax + ' stars, ≥' + ph.pMin + ' pitstops).');
+  return res;
+}
+// the edge the player is taken to arrive on at star i: Main in, else a one-way line in, else any line in; at the start, the keep-following line out
+function headingLine(E, i, out, inn, def, start){
+  const ins = (i === start || (E.pq && E.pq[i] >= 0)) ? [] : (inn[i] || []).filter(ei => !E[ei].tp);
+  let m = ins.find(ei => E[ei].kind === 'Main'); if (m !== undefined) return m;
+  m = ins.find(ei => !E[ei].both); if (m !== undefined) return m;
+  if (ins.length) return ins[0];
+  const o = (out[i] || []).filter(ei => !E[ei].tp); if (def && def[i] >= 0) return def[i]; return o.length ? o[0] : -1;
+}
+function dir(pos, l){ const a = pos[l.a], b = pos[l.b]; return [b[0]-a[0], b[1]-a[1]]; }
+function signedAngle(a, b){ return Math.atan2(a[0]*b[1] - a[1]*b[0], a[0]*b[0] + a[1]*b[1]) * 180 / Math.PI; }
+function link(i, c = cfg()){ return '<a data-star="' + i + '">' + esc(c.stars[i].label) + '</a>'; }
+function range(arr, f){ if (!arr.length) return '–'; let a = Infinity, b = -Infinity; for (const x of arr){ const v = f(x); a = Math.min(a,v); b = Math.max(b,v); } return a === b ? '' + a : a + '–' + b; }
+
+/* ---------- render: map ---------- */
+const X = x => x * 1000, Y = y => (1 - y) * 1000;
+function starSvg(c, i, p, opts){
+  const s = c.stars[i], k = KIND[s.kind], big = s.kind !== 'Level';
+  const r = s.kind === 'Boss' ? 24 : big ? 17 : 6 + clamp(3 - (s.mag || 3), 0, 4) * .9;
+  let g = '<g class="star" data-star="' + i + '" transform="translate(' + X(p[0]).toFixed(1) + ',' + Y(p[1]).toFixed(1) + ')" style="cursor:pointer">';
+  g += '<circle r="' + (r + 12) + '" fill="transparent"/>';
+  if (opts.sel) g += '<circle r="' + (r + 9) + '" fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="4 4"/>';
+  if (opts.linkFrom) g += '<circle r="' + (r + 9) + '" fill="none" stroke="#4fd6d0" stroke-width="3"/>';
+  if (opts.start) g += '<circle r="' + (r + 6) + '" fill="none" stroke="#7ee07e" stroke-width="3"/>';
+  if (opts.route) g += '<circle r="' + (r + 4) + '" fill="#4fd6d0" opacity=".35"/>';
+  if (s.kind === 'Portal'){ const pc = pairColor(s.portal | 0);
+    g += '<circle r="' + r + '" fill="#15111f" stroke="' + pc + '" stroke-width="2.5" stroke-dasharray="5 3"/>' + pairShape(s.portal | 0, r * .58, pc); }
+  else if (big){ g += '<circle r="' + r + '" fill="#15111f" stroke="' + k.c + '" stroke-width="2.5"/>';
+    g += '<text y="' + (r*.36).toFixed(1) + '" text-anchor="middle" font-size="' + (r*1.05).toFixed(1) + '" font-weight="700" fill="' + k.c + '" font-family="ui-monospace,Consolas,monospace">' + k.l + '</text>'; }
+  else g += '<circle r="' + r.toFixed(1) + '" fill="' + k.c + '"/>';
+  if (opts.label) g += '<text x="' + (r + 7) + '" y="4" font-size="17" fill="#9a93ad">' + esc(s.label) + '</text>';
+  return g + '</g>';
+}
+/* ---------- views: constellation (sky) and flight (heading at a star points up) ---------- */
+// The view is a camera: screen = anchor + zoom * rotate(th) * (star - centre). Both views are camera targets, and changes ease between them.
+const FLIGHT_STEPS = 2, FLIGHT_ANCHOR_Y = .36, FLIGHT_MAX_ZOOM = 4, VIEW_EASE_MS = 520;
+let viewMode = 'sky', cam = null, viewAnim = 0, lastView = null, frozenView = null;
+function flightPivot(c){
+  if (sel && sel.t === 'star' && c.stars[sel.i]) return sel.i;
+  if (sel && sel.t === 'line' && c.lines[sel.i]) return c.lines[sel.i].a;
+  return c.start >= 0 && c.start < c.stars.length ? c.start : 0;
+}
+function flightHeadingLine(c, i){ const A = currentAnalysis; return A.E ? headingLine(A.E, i, A.out || [], A.inn || [], A.def, c.start) : -1; }
+const edge = ei => currentAnalysis.E[ei];
+function flightHood(c, i){
+  // stars the flight view frames: up to FLIGHT_STEPS ahead along lines out, plus the star the player arrived from
+  const A = currentAnalysis, d = new Map([[i, 0]]), q = [i];
+  for (let h = 0; h < q.length; h++){ const u = q[h]; if (d.get(u) >= FLIGHT_STEPS) continue;
+    for (const li of ((A.out || [])[u] || [])){ const v = A.E[li].b; if (!d.has(v)){ d.set(v, d.get(u) + 1); q.push(v); } } }
+  const hl = flightHeadingLine(c, i); if (hl >= 0 && edge(hl).b === i && !d.has(edge(hl).a)) d.set(edge(hl).a, -1);
+  return d;
+}
+function targetCam(c, pos){
+  if (viewMode !== 'flight' || !pos.length){
+    let mnx = Infinity, mny = Infinity, mxx = -Infinity, mxy = -Infinity;
+    for (const [x,y] of pos){ mnx = Math.min(mnx,x); mxx = Math.max(mxx,x); mny = Math.min(mny,y); mxy = Math.max(mxy,y); }
+    if (!pos.length){ mnx = mny = 0; mxx = mxy = 1; }
+    return { cx:(mnx + mxx)/2, cy:(mny + mxy)/2, th:0, k:.84 / (Math.max(mxx - mnx, mxy - mny) || 1), ay:.5, z:0 };
+  }
+  const pv = flightPivot(c), li = flightHeadingLine(c, pv);
+  let th = 0; if (li >= 0){ const d = dir(pos, edge(li)); if (d[0] || d[1]) th = Math.PI / 2 - Math.atan2(d[1], d[0]); }
+  const cs = Math.cos(th), sn = Math.sin(th); let k = FLIGHT_MAX_ZOOM;
+  for (const v of flightHood(c, pv).keys()){ if (v === pv) continue;
+    const dx = pos[v][0] - pos[pv][0], dy = pos[v][1] - pos[pv][1], rx = dx*cs - dy*sn, ry = dx*sn + dy*cs;
+    if (Math.abs(rx) > 1e-6) k = Math.min(k, .42 / Math.abs(rx));
+    if (ry > 1e-6) k = Math.min(k, (.92 - FLIGHT_ANCHOR_Y) / ry); else if (ry < -1e-6) k = Math.min(k, (FLIGHT_ANCHOR_Y - .07) / -ry); }
+  return { cx:pos[pv][0], cy:pos[pv][1], th, k:Math.max(k, .84), ay:FLIGHT_ANCHOR_Y, z:1 };
+}
+function camView(m){
+  const cs = Math.cos(m.th), sn = Math.sin(m.th);
+  return { cam:m,
+    fwd: p => { const dx = p[0] - m.cx, dy = p[1] - m.cy; return [.5 + m.k * (dx*cs - dy*sn), m.ay + m.k * (dx*sn + dy*cs)]; },
+    inv: q => { const u = (q[0] - .5) / m.k, v = (q[1] - m.ay) / m.k; return [m.cx + u*cs + v*sn, m.cy - u*sn + v*cs]; } };
+}
+function lerpCam(a, b, e){
+  const dt = Math.atan2(Math.sin(b.th - a.th), Math.cos(b.th - a.th));
+  // zoom eases in log space so zooming in and out feel even
+  return { cx:a.cx + (b.cx - a.cx)*e, cy:a.cy + (b.cy - a.cy)*e, th:a.th + dt*e, k:Math.exp(Math.log(a.k) + (Math.log(b.k) - Math.log(a.k))*e), ay:a.ay + (b.ay - a.ay)*e, z:a.z + (b.z - a.z)*e };
+}
+function setViewMode(m){ viewMode = m; renderMap(); renderViewButtons(); }
+function renderViewButtons(){ $('#vSky').classList.toggle('on', viewMode === 'sky'); $('#vFlight').classList.toggle('on', viewMode === 'flight'); }
+function renderMap(){
+  const c = cfg(); if (!c){ drawMap(); return; }
+  if (frozenView){ drawMap(); return; }
+  const to = targetCam(c, layout(c).pos);
+  if (!cam){ cam = to; drawMap(); return; }
+  const near = Math.abs(to.cx - cam.cx) + Math.abs(to.cy - cam.cy) + Math.abs(Math.atan2(Math.sin(to.th - cam.th), Math.cos(to.th - cam.th))) + Math.abs(Math.log(to.k / cam.k)) + Math.abs(to.ay - cam.ay) + Math.abs(to.z - cam.z);
+  if (near < 1e-4){ cam = to; viewAnim++; drawMap(); return; }
+  const from = cam, start = performance.now(), id = ++viewAnim;
+  const step = now => { if (id !== viewAnim) return; const u = Math.min(1, (now - start) / VIEW_EASE_MS), e = u < .5 ? 4*u*u*u : 1 - Math.pow(-2*u + 2, 3) / 2;
+    cam = lerpCam(from, to, e); drawMap(); if (u < 1) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
+function drawMap(){
+  const svg = $('#map'), c = cfg();
+  if (!c){ svg.innerHTML = '<text x="500" y="500" text-anchor="middle" fill="#5f5874" font-size="26">Pick a constellation from the library for this phase</text>'; $('#maptitle').innerHTML = ''; return; }
+  const base = layout(c).pos; if (!cam) cam = targetCam(c, base);
+  const V = frozenView || camView(cam), pos = base.map(V.fwd), A = currentAnalysis;
+  lastView = V;
+  // flight view: stars more than FLIGHT_STEPS steps from the pivot fade out as the camera zooms in
+  const fadeZ = V.cam.z, hood = fadeZ > 0 ? flightHood(c, flightPivot(c)) : null, far = .12;
+  const alphaStar = i => !hood || hood.has(i) ? 1 : 1 - (1 - far) * fadeZ;
+  const alphaLine = l => Math.min(alphaStar(l.a), alphaStar(l.b));
+  let title = esc(c.name) + '<span>' + esc(c.boss || 'no boss theme yet') + '</span>';
+  if (viewMode === 'flight'){ const pv = flightPivot(c), li = flightHeadingLine(c, pv);
+    title += '<span>· Flight view at ' + esc(c.stars[pv].label) + (li < 0 ? '' : edge(li).b === pv ? ', arrived from ' + esc(c.stars[edge(li).a].label) + ' (up)' : ', heading to ' + esc(c.stars[edge(li).b].label) + ' (up)') + '</span>'; }
+  $('#maptitle').innerHTML = title;
+  const routeSet = new Set(), routeStars = new Set(), r = pinRoute !== null ? A.routes[pinRoute] : hoverRoute !== null ? A.routes[hoverRoute] : null;
+  if (r){ r.lines.forEach(ei => routeSet.add(A.E[ei].li)); r.stars.forEach(s => routeStars.add(s)); }
+  let s = '';
+  // route glow
+  c.lines.forEach((l,i) => { if (!routeSet.has(i)) return; const a = pos[l.a], b = pos[l.b];
+    s += '<line x1="' + X(a[0]) + '" y1="' + Y(a[1]) + '" x2="' + X(b[0]) + '" y2="' + Y(b[1]) + '" stroke="#4fd6d0" stroke-width="12" opacity=".35" stroke-linecap="round"/>'; });
+  c.lines.forEach((l,i) => {
+    const a = pos[l.a], b = pos[l.b], st = LSTYLE[l.kind], isSel = sel && sel.t === 'line' && sel.i === i;
+    const x1 = X(a[0]), y1 = Y(a[1]), x2 = X(b[0]), y2 = Y(b[1]);
+    s += '<g class="ln" data-line="' + i + '" style="cursor:pointer" opacity="' + alphaLine(l).toFixed(3) + '">';
+    s += '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '" stroke="transparent" stroke-width="18"/>';
+    if (isSel) s += '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '" stroke="#fff" stroke-width="' + (st.w + 6) + '" opacity=".35" stroke-linecap="round"/>';
+    s += '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '" stroke="' + st.c + '" stroke-width="' + st.w + '" stroke-dasharray="' + st.d + '" opacity="' + st.o + '" stroke-linecap="round"/>';
+    if (l.kind !== 'Decor'){
+      const mx = (x1 + x2)/2, my = (y1 + y2)/2, ang = Math.atan2(y2 - y1, x2 - x1) * 180 / Math.PI;
+      if (l.both && l.kind !== 'Main'){
+        for (const sgn of [1, -1]) s += '<polygon points="9,0 -6,-6.5 -6,6.5" fill="' + st.c + '" opacity="' + Math.min(1, st.o + .1) + '" transform="translate(' + mx.toFixed(1) + ',' + my.toFixed(1) + ') rotate(' + (ang + (sgn < 0 ? 180 : 0)).toFixed(1) + ') translate(9,0)"/>';
+        s += '</g>'; return;
+      }
+      if (l.cont && l.kind !== 'Main') s += '<polygon points="9,0 -6,-6.5 -6,6.5" fill="' + st.c + '" transform="translate(' + mx.toFixed(1) + ',' + my.toFixed(1) + ') rotate(' + ang.toFixed(1) + ') translate(-11,0)"/>';
+      s += '<polygon points="9,0 -6,-6.5 -6,6.5" fill="' + st.c + '" opacity="' + Math.min(1, st.o + .1) + '" transform="translate(' + mx.toFixed(1) + ',' + my.toFixed(1) + ') rotate(' + ang.toFixed(1) + ')"/>';
+    }
+    s += '</g>';
+  });
+  if (showGates && A.forks) for (const f of A.forks){ if (f.type !== 'gate' || alphaStar(f.star) < 1) continue; s += gateDial(pos[f.star], f, 34, true); }
+  if (viewMode === 'flight' && c.stars.length){ const pp = pos[flightPivot(c)], px = X(pp[0]), py = Y(pp[1]);
+    s += '<g pointer-events="none" opacity=".75"><line x1="' + px + '" y1="' + (py - 40) + '" x2="' + px + '" y2="' + (py - 78) + '" stroke="#4fd6d0" stroke-width="2" stroke-dasharray="4 4"/><polygon points="' + px + ',' + (py - 90) + ' ' + (px - 7) + ',' + (py - 76) + ' ' + (px + 7) + ',' + (py - 76) + '" fill="#4fd6d0"/><text x="' + px + '" y="' + (py - 96) + '" text-anchor="middle" font-size="14" fill="#4fd6d0">forward</text></g>'; }
+  // portal pairs: dotted arc in the pair colour (not a route line)
+  const seenPair = new Set();
+  c.stars.forEach((st, i) => { if (st.kind !== 'Portal' || seenPair.has(st.portal)) return; seenPair.add(st.portal); const m = pairMembers(c, st.portal); if (m.length !== 2) return;
+    const ex = portalExit(c, st.portal), en = m[0] === ex ? m[1] : m[0];
+    const a = pos[en], b = pos[ex], x1 = X(a[0]), y1 = Y(a[1]), x2 = X(b[0]), y2 = Y(b[1]), mx = (x1 + x2)/2 - (y2 - y1)*.18, my = (y1 + y2)/2 + (x2 - x1)*.18;
+    s += '<path d="M' + x1.toFixed(1) + ',' + y1.toFixed(1) + ' Q' + mx.toFixed(1) + ',' + my.toFixed(1) + ' ' + x2.toFixed(1) + ',' + y2.toFixed(1) + '" fill="none" stroke="' + pairColor(st.portal | 0) + '" stroke-width="2.4" stroke-dasharray="1 8" stroke-linecap="round" opacity="' + (.6 * Math.min(alphaStar(m[0]), alphaStar(m[1]))).toFixed(2) + '" pointer-events="none"/>';
+    const hx = .25*x1 + .5*mx + .25*x2, hy = .25*y1 + .5*my + .25*y2, ang = Math.atan2(y2 - y1, x2 - x1) * 180 / Math.PI;
+    s += '<polygon points="7,0 -6,-5.5 -6,5.5" transform="translate(' + hx.toFixed(1) + ',' + hy.toFixed(1) + ') rotate(' + ang.toFixed(1) + ')" fill="' + pairColor(st.portal | 0) + '" opacity="' + (.85 * Math.min(alphaStar(m[0]), alphaStar(m[1]))).toFixed(2) + '" pointer-events="none"/>'; });
+  c.stars.forEach((st,i) => { const al = alphaStar(i); if (al < 1) s += '<g opacity="' + al.toFixed(3) + '">'; s += starSvg(c, i, pos[i], { sel: sel && sel.t === 'star' && sel.i === i, start: i === c.start, label: showLabels, route: routeStars.has(i), linkFrom: linkFrom === i }); if (al < 1) s += '</g>'; });
+  svg.innerHTML = s;
+}
+function gateDial(p, f, R, onMap){
+  const cx = onMap ? X(p[0]) : R + 6, cy = onMap ? Y(p[1]) : R + 6;
+  let s = '<g pointer-events="none" transform="translate(' + cx.toFixed(1) + ',' + cy.toFixed(1) + ')">';
+  s += '<circle r="' + R + '" fill="none" stroke="' + (f.tooClose ? '#ffb347' : '#f5d77a') + '" stroke-width="1.2" opacity=".45" stroke-dasharray="2 4"/>';
+  for (const b of f.branches){ const a = b.angle * Math.PI / 180, x = Math.cos(a) * R, y = -Math.sin(a) * R;
+    const k = b.kind;
+    s += '<rect x="-7" y="-2.5" width="14" height="5" rx="2" fill="' + LSTYLE[k].c + '"' + (b.manual ? ' stroke="#fff" stroke-width="1.5"' : '') + ' transform="translate(' + x.toFixed(1) + ',' + y.toFixed(1) + ') rotate(' + (-b.angle + 90).toFixed(1) + ')"/>'; }
+  return s + '</g>';
+}
+
+/* ---------- gate editor ---------- */
+const GD = { size:200, R:76 };
+function gateHandle(c, b, i){
+  const a = b.angle * Math.PI / 180, x = GD.size/2 + Math.cos(a) * GD.R, y = GD.size/2 - Math.sin(a) * GD.R, k = b.kind;
+  return '<g class="gh" data-gl="' + b.line + '" transform="translate(' + x.toFixed(1) + ',' + y.toFixed(1) + ')" style="cursor:grab">'
+    + '<circle r="13" fill="#15111f" stroke="' + LSTYLE[k].c + '" stroke-width="' + (b.manual ? 3 : 1.5) + '"/>'
+    + '<text y="4.5" text-anchor="middle" font-size="12" font-weight="700" fill="' + LSTYLE[k].c + '">' + (i + 1) + '</text></g>';
+}
+function gateEditor(c, f){
+  const S = GD.size, C = S/2;
+  let svg = '<svg id="gEdit" width="' + S + '" height="' + S + '" class="gate" style="touch-action:none">'
+    + '<circle cx="' + C + '" cy="' + C + '" r="' + GD.R + '" fill="none" stroke="' + (f.tooClose ? '#ffb347' : '#f5d77a') + '" stroke-width="10" opacity=".12"/>'
+    + '<circle cx="' + C + '" cy="' + C + '" r="' + GD.R + '" fill="none" stroke="#f5d77a" stroke-width="1" opacity=".5" stroke-dasharray="2 4"/>'
+    + '<text x="' + C + '" y="12" text-anchor="middle" font-size="10" fill="#9a93ad">ahead 90°</text>'
+    + '<circle cx="' + C + '" cy="' + C + '" r="5" fill="#efe6d0"/>';
+  f.branches.forEach(b => { if (!b.manual) return; const a = b.auto * Math.PI / 180;
+    svg += '<circle cx="' + (C + Math.cos(a) * GD.R).toFixed(1) + '" cy="' + (C - Math.sin(a) * GD.R).toFixed(1) + '" r="6" fill="none" stroke="#9a93ad" stroke-dasharray="2 2"/>'; });
+  f.branches.forEach((b, i) => svg += gateHandle(c, b, i));
+  svg += '</svg>';
+  const rows = f.branches.map((b, i) => '<div class="row small"><b style="min-width:16px">' + (i + 1) + '</b><span style="flex:1">→ ' + link(b.to) + ' <span class="muted">(' + b.kind + ')</span></span>'
+    + '<input type="number" data-ga="' + b.line + '" min="0" max="359" step="5" value="' + Math.round(b.angle) + '">°'
+    + '<button data-gauto="' + b.line + '" ' + (b.manual ? '' : 'disabled') + ' title="Back to the angle from the map direction (' + Math.round(b.auto) + '°)">' + (b.manual ? 'Auto' : 'auto') + '</button></div>').join('');
+  return '<h3>Giant Ring gates here</h3><div class="small muted">The keep-following line has no gate: flying on without picking a gate takes it. Drag a numbered gate round the ring or type an angle. 90° is forward, the line you arrived on (the top in Flight view). A dashed dot marks the auto angle of a moved gate.</div>'
+    + svg + rows
+    + (f.tooClose ? '<div class="small meh">Two gates are under ' + GATE_MIN_APART + '° apart.</div>' : '')
+    + (f.branches.some(b => b.manual) ? '<div class="row"><button id="gAllAuto">All gates auto</button></div>' : '');
+}
+// directed edges of line li that leave a level fork (one per direction for a two-way line)
+function lineEdges(li){ const A = currentAnalysis; return (A.E || []).map((e, ei) => ei).filter(ei => A.E[ei].li === li); }
+function lineGateRow(li){
+  let s = '';
+  for (const f of (currentAnalysis.forks || [])){ if (f.type !== 'gate') continue;
+    for (const b of f.branches){ if (edge(b.line).li !== li) continue;
+      s += '<div class="row"><label>Gate at ' + link(f.star) + '</label><input type="number" data-lgate="' + b.line + '" min="0" max="359" step="5" value="' + Math.round(b.angle) + '">° <span class="small muted">' + (b.manual ? 'manual (auto ' + Math.round(b.auto) + '°)' : 'auto from the map') + '</span>' + (b.manual ? '<button data-lgauto="' + b.line + '">Auto</button>' : '') + '</div>'; } }
+  return s;
+}
+function contRow(li){
+  const c = cfg(), l = c.lines[li], A = currentAnalysis;
+  if (l.kind === 'Main') return '<div class="row small muted">The Main line is what the player keeps following when no gate is taken.</div>';
+  let s = '';
+  for (const ei of lineEdges(li)){
+    const e = A.E[ei], o = (A.out || [])[e.a] || [];
+    if (o.length < 2 || !o.includes(ei)) continue;
+    if (e.a === c.start){ s += '<div class="row small muted">Leaves the start star: the game picks one of its ' + o.length + ' lines at random, so it has no gate.</div>'; continue; }
+    if (PIT.has(c.stars[e.a].kind)) continue;
+    const mainOut = o.some(x => A.E[x].kind === 'Main');
+    s += '<div class="row"><label>No gate</label><button data-cont="' + ei + '" class="' + (e.cont ? 'on' : '') + '" ' + (mainOut ? 'disabled title="The Main line out is the keep-following line here"' : '') + '>Keep following ' + (e.both ? 'from ' + esc(c.stars[e.a].label) + ' ' : '') + '(C)</button></div>';
+  }
+  return s;
+}
+function setCont(ei){
+  const e = edge(ei), c = cfg(), l = c.lines[e.li]; if (!l || l.kind === 'Main') return;
+  mutate(() => { const on = !e.cont, star = e.a;
+    c.lines.forEach(x => { if (x.a === star) x.cont = false; if (x.b === star) x.contRev = false; });
+    l[e.rev ? 'contRev' : 'cont'] = on; });
+}
+function toggleBoth(li){ const l = cfg().lines[li]; if (l.kind === 'Main'){ toast('The Main line stays one-way.'); return; } mutate(() => { l.both = !l.both; if (!l.both){ delete l.gateRev; delete l.contRev; } }); }
+function setGate(ei, v){ const e = edge(ei), l = cfg().lines[e.li]; l[e.rev ? 'gateRev' : 'gate'] = v === null ? null : ((Math.round(v) % 360) + 360) % 360; }
+function wireGateEditor(c, f){
+  const svg = $('#gEdit'); let dragLine = null;
+  const angleAt = e => { const r = svg.getBoundingClientRect(), dx = e.clientX - r.left - GD.size/2, dy = e.clientY - r.top - GD.size/2;
+    let a = Math.atan2(-dy, dx) * 180 / Math.PI; if (!e.altKey) a = Math.round(a / 5) * 5; return (a + 360) % 360; };
+  svg.addEventListener('pointerdown', e => { const h = e.target.closest('[data-gl]'); if (!h) return; snapshot(); dragLine = +h.dataset.gl; svg.setPointerCapture(e.pointerId); e.preventDefault(); });
+  svg.addEventListener('pointermove', e => { if (dragLine === null) return; const a = angleAt(e); setGate(dragLine, a);
+    const h = svg.querySelector('[data-gl="' + dragLine + '"]'), r = a * Math.PI / 180;
+    h.setAttribute('transform', 'translate(' + (GD.size/2 + Math.cos(r) * GD.R).toFixed(1) + ',' + (GD.size/2 - Math.sin(r) * GD.R).toFixed(1) + ')');
+    const inp = $('#inspector [data-ga="' + dragLine + '"]'); if (inp) inp.value = Math.round(a);
+    renderLive(); });
+  const end = () => { if (dragLine === null) return; dragLine = null; save(); render(); };
+  svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end);
+  $('#inspector').querySelectorAll('[data-ga]').forEach(inp => inp.onchange = e => { const v = parseFloat(e.target.value); if (isFinite(v)) mutate(() => setGate(+inp.dataset.ga, v)); });
+  $('#inspector').querySelectorAll('[data-gauto]').forEach(b => b.onclick = () => mutate(() => setGate(+b.dataset.gauto, null)));
+  if ($('#gAllAuto')) $('#gAllAuto').onclick = () => mutate(() => f.branches.forEach(b => setGate(b.line, null)));
+}
+
+/* ---------- render: inspector ---------- */
+function renderInspector(){
+  const el = $('#inspector'), c = cfg(), ph = phase();
+  if (!c){ el.innerHTML = '<h2>Phase</h2><p class="muted">No constellation yet. Choose one from the library on the left.</p>'; return; }
+  if (sel && sel.t === 'star' && c.stars[sel.i]){
+    const i = sel.i, s = c.stars[i], A = currentAnalysis;
+    const outs = (A.out ? A.out[i] : []).map(li => '→ ' + link(edge(li).b) + ' <span class="muted">(' + edge(li).kind + (edge(li).both ? ', two-way' : '') + ')</span>').join('<br>') || '<span class="muted">none</span>';
+    const ins = (A.inn ? A.inn[i] : []).map(li => '← ' + link(edge(li).a) + ' <span class="muted">(' + edge(li).kind + (edge(li).both ? ', two-way' : '') + ')</span>').join('<br>') || '<span class="muted">none</span>';
+    const f = (A.forks || []).find(f => f.star === i);
+    let fork = '';
+    if (f && f.type === 'gate') fork = gateEditor(c, f);
+    else if (f && f.type === 'random') fork = '<h3>Random start</h3><div class="small muted">The run starts here, so there is no gate: the game picks one of these at random, each ' + Math.round(100 / f.branches.length) + '%: ' + f.branches.map(b => link(b.to)).join(', ') + '</div>';
+    else if (f) fork = '<h3>Fork picked on the map</h3><div class="small muted">Options, sorted left to right: ' + f.branches.map(b => link(b.to)).join(', ') + '</div>';
+    el.innerHTML = '<h2>Star</h2>'
+      + '<div class="row"><label>Name</label><input type="text" id="iLabel" value="' + esc(s.label) + '" style="flex:1"></div>'
+      + '<div class="row"><label>Kind</label><div class="seg">' + KINDS.map(k => '<button data-kind="' + k + '" class="' + (s.kind === k ? 'on' : '') + '" title="key ' + KIND[k].key + '"><span style="color:' + KIND[k].c + '">' + (KIND[k].l || '●') + '</span> ' + k + '</button>').join('') + '</div></div>'
+      + (s.kind === 'Portal' ? portalRow(c, i) : '')
+      + '<div class="row"><label>Role</label><button id="iStart" class="' + (i === c.start ? 'on' : '') + '">Start (S)</button><button id="iBoss" class="' + (i === c.bossStar ? 'on' : '') + '">Boss star (B)</button></div>'
+      + '<div class="row"><label>Scene</label><input type="text" id="iScene" value="' + esc(s.scene) + '" placeholder="' + esc(PIT.has(s.kind) ? 'pitstop scene' : 'level scene') + '" style="flex:1"></div>'
+      + '<div class="row"><label>Leaves to</label><div class="small">' + outs + '</div></div>'
+      + '<div class="row"><label>Comes from</label><div class="small">' + ins + '</div></div>'
+      + fork
+      + '<div class="row"><button id="iResetPos">Reset position</button><button id="iDesel">Done (Esc)</button></div>';
+    $('#iLabel').onchange = e => mutate(() => s.label = e.target.value.trim() || s.label);
+    $('#iScene').onchange = e => mutate(() => s.scene = e.target.value.trim());
+    el.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => setKind(i, b.dataset.kind));
+    $('#iStart').onclick = () => mutate(() => c.start = i);
+    $('#iBoss').onclick = () => mutate(() => { c.bossStar = i; c.stars[i].kind = 'Boss'; });
+    $('#iResetPos').onclick = () => mutate(() => { s.dx = 0; s.dy = 0; });
+    el.querySelectorAll('[data-pair]').forEach(b => b.onclick = () => setPair(i, +b.dataset.pair));
+    el.querySelectorAll('[data-prole]').forEach(b => b.onclick = () => setPortalRole(i, b.dataset.prole === 'out'));
+    $('#iDesel').onclick = () => { sel = null; render(); };
+    if (f && f.type === 'gate') wireGateEditor(c, f);
+    return;
+  }
+  if (sel && sel.t === 'line' && c.lines[sel.i]){
+    const l = c.lines[sel.i];
+    el.innerHTML = '<h2>Line</h2>'
+      + '<div class="row"><label>Direction</label><div>' + link(l.a) + (l.both && l.kind !== 'Main' ? ' ↔ ' : ' → ') + link(l.b) + '</div><button id="iFlip">Flip (F)</button><button id="iBoth" class="' + (l.both && l.kind !== 'Main' ? 'on' : '') + '" ' + (l.kind === 'Main' ? 'disabled title="The Main line stays one-way"' : '') + '>Two-way (D)</button></div>'
+      + (l.both && l.kind !== 'Main' ? '<div class="row small muted">Flown in whichever direction the player reaches it from. No star is visited twice, so it never leads back.</div>' : '')
+      + '<div class="row"><label>Kind</label><div class="seg">' + LKINDS.map(k => '<button data-lk="' + k + '" class="' + (l.kind === k ? 'on' : '') + '" title="key ' + LKEY[k] + '">' + k + '</button>').join('') + '</div></div>'
+      + contRow(sel.i)
+      + lineGateRow(sel.i)
+      + (l.kind === 'Secret' ? '<div class="row"><label>Feat key</label><input type="text" id="iKey" value="' + esc(l.key) + '" placeholder="warp-perfect" style="flex:1"></div>' : '')
+      + '<div class="row small muted">' + (l.custom ? 'Added link, not part of the constellation figure.' : 'Part of the constellation figure.') + (l.kind === 'Decor' ? ' Decor needs a new line kind in the game.' : '') + '</div>'
+      + '<div class="row"><button id="iDel">Remove line (Del)</button><button id="iDesel">Done (Esc)</button></div>';
+    $('#iFlip').onclick = () => flipLine(sel.i);
+    el.querySelectorAll('[data-lk]').forEach(b => b.onclick = () => setLineKind(sel.i, b.dataset.lk));
+    if ($('#iKey')) $('#iKey').onchange = e => mutate(() => l.key = e.target.value.trim());
+    $('#iDel').onclick = () => removeLine(sel.i);
+    $('#iBoth').onclick = () => toggleBoth(sel.i);
+    el.querySelectorAll('[data-cont]').forEach(b => b.onclick = () => setCont(+b.dataset.cont));
+    el.querySelectorAll('[data-lgate]').forEach(inp => inp.onchange = e => { const v = parseFloat(e.target.value); mutate(() => setGate(+inp.dataset.lgate, isFinite(v) ? v : null)); });
+    el.querySelectorAll('[data-lgauto]').forEach(b => b.onclick = () => mutate(() => setGate(+b.dataset.lgauto, null)));
+    $('#iDesel').onclick = () => { sel = null; render(); };
+    return;
+  }
+  el.innerHTML = '<h2>' + esc(c.name) + '</h2>'
+    + '<div class="row"><label>Name</label><input type="text" id="cName" value="' + esc(c.name) + '" style="flex:1"></div>'
+    + '<div class="row"><label>Boss theme</label><input type="text" id="cBoss" value="' + esc(c.boss) + '" placeholder="e.g. The Twin Guardians" style="flex:1"></div>'
+    + '<div class="row"><label>Random weight</label><input type="number" id="cWeight" min="0.1" step="0.5" value="' + c.weight + '"><span class="small muted">' + (ph.pool.length > 1 ? chance(ph, c) + '% chance of being picked for ' + esc(ph.name) : 'Only constellation in ' + esc(ph.name) + '. Add more from the library to randomize.') + '</span></div>'
+    + '<div class="row"><label>Rotate</label><input type="range" id="cRot" min="-180" max="180" step="5" value="' + c.rotation + '"><span id="cRotV" style="min-width:38px">' + c.rotation + '°</span></div>'
+    + '<div class="row"><label>Spacing</label><input type="range" id="cGap" min="0" max="0.16" step="0.005" value="' + c.gap + '"><span id="cGapV" style="min-width:38px">' + c.gap.toFixed(3) + '</span></div>'
+    + '<div class="row"><label>Mirror</label><input type="checkbox" id="cMir" ' + (c.mirror ? 'checked' : '') + '><span class="small muted">Flips east and west. Real skies look unmirrored.</span></div>'
+    + '<div class="row"><button id="cResetPos">Reset nudged stars</button><button id="cClear">Remove from phase</button></div>'
+    + '<div class="small muted">Click a star or line to edit it. Rotate so the route flows up the screen: straight ahead is the top gate.</div>';
+  $('#cWeight').onchange = e => mutate(() => c.weight = Math.max(.1, +e.target.value || 1));
+  $('#cName').onchange = e => mutate(() => c.name = e.target.value.trim() || c.name);
+  $('#cBoss').onchange = e => mutate(() => c.boss = e.target.value.trim());
+  const live = (id, f) => { const inp = $(id); inp.onpointerdown = () => snapshot(); inp.oninput = e => { f(+e.target.value); save(); renderLive(); }; };
+  live('#cRot', v => { c.rotation = v; $('#cRotV').textContent = v + '°'; });
+  live('#cGap', v => { c.gap = v; $('#cGapV').textContent = v.toFixed(3); });
+  $('#cMir').onchange = e => mutate(() => c.mirror = e.target.checked);
+  $('#cResetPos').onclick = () => mutate(() => c.stars.forEach(s => { s.dx = 0; s.dy = 0; }));
+  $('#cClear').onclick = e => armed(e.currentTarget, () => mutate(() => { const p = phase(); p.pool.splice(p.cur, 1); p.cur = clamp(p.cur, 0, Math.max(0, p.pool.length - 1)); sel = null; }));
+}
+
+/* ---------- render: flow ---------- */
+function renderFlow(){
+  const c = cfg(), A = currentAnalysis, ph = phase();
+  if (!c){ $('#checks').innerHTML = ''; $('#stats').innerHTML = ''; $('#routes').innerHTML = ''; $('#routeCount').textContent = ''; return; }
+  $('#checks').innerHTML = A.errors.map(t => '<li class="err">' + t + '</li>').join('') + A.warns.map(t => '<li class="warn">' + t + '</li>').join('') + A.oks.map(t => '<li class="ok">' + t + '</li>').join('') + A.infos.map(t => '<li class="info">' + t + '</li>').join('');
+  const R = A.routes, tgt = (v, a, b) => '<span class="' + (v ? 'good' : 'bad') + '">' + (v ? 'on target' : 'off') + '</span>';
+  if (R.length){
+    const lenOk = R.every(r => r.len >= ph.tMin && r.len <= ph.tMax), pitOk = R.every(r => r.pits >= ph.pMin);
+    $('#stats').innerHTML = '<table class="stats"><tr><th></th><th>Shortest–longest</th><th>Target</th><th></th></tr>'
+      + '<tr><td>Stars per route</td><td>' + range(R, r => r.len) + '</td><td>' + ph.tMin + '–' + ph.tMax + '</td><td>' + tgt(lenOk) + '</td></tr>'
+      + '<tr><td>Pitstops</td><td>' + range(R, r => r.pits) + '</td><td>≥ ' + ph.pMin + '</td><td>' + tgt(pitOk) + '</td></tr>'
+      + '<tr><td>Jumps (levels)</td><td>' + range(R, r => r.jumps) + '</td><td></td><td></td></tr>'
+      + '<tr><td>Flight time*</td><td>' + (R.length ? fmtTime(jumpTime(Math.min(...R.map(r => r.jumps)))) + (Math.min(...R.map(r => r.jumps)) === Math.max(...R.map(r => r.jumps)) ? '' : '–' + fmtTime(jumpTime(Math.max(...R.map(r => r.jumps))))) : '–') + '</td><td colspan="2" class="muted small">at ' + state.jumpSeconds + ' s a jump</td></tr>'
+      + '<tr><td>Gates taken</td><td>' + range(R, r => r.gates) + '</td><td></td><td></td></tr>'
+      + '<tr><td>Plain levels</td><td>' + range(R, r => r.levels) + '</td><td></td><td></td></tr>'
+      + '<tr><td>Minibosses</td><td>' + range(R, r => r.mini) + '</td><td></td><td></td></tr>'
+      + '<tr><td>Shops</td><td>' + range(R, r => r.shops) + '</td><td></td><td></td></tr>'
+      + '<tr><td>Planets</td><td>' + range(R, r => r.planets) + '</td><td></td><td></td></tr>'
+      + '<tr><td>Main line</td><td>' + (A.main ? A.main.length : '–') + '</td><td></td><td></td></tr></table>';
+  } else $('#stats').innerHTML = '<p class="muted small">No complete route yet.</p>';
+  $('#routeCount').textContent = R.length ? '(' + R.length + (A.truncated ? '+, capped' : '') + ')' : '';
+  const sorted = R.map((r,i) => ({r,i})).sort((a,b) => a.r.len - b.r.len || a.r.pits - b.r.pits);
+  $('#routes').innerHTML = sorted.slice(0, 120).map(({r,i}) => {
+    const seq = r.stars.map(s => { const k = c.stars[s].kind; return '<span style="color:' + KIND[k].c + '">' + (KIND[k].l || '•') + '</span>'; }).join(' ');
+    const isMain = A.main && r.stars.length === A.main.length && r.stars.every((s,j) => s === A.main[j]);
+    return '<div class="route' + (pinRoute === i ? ' pin' : '') + '" data-route="' + i + '"><span class="seq">' + seq + '</span>' + (isMain ? '<span class="badge">main</span>' : '') + (r.secret ? '<span class="badge" style="color:#b48cff">secret</span>' : '') + '<span class="n muted">' + fmtTime(jumpTime(r.jumps)) + '</span><span class="n ' + (r.ok ? 'good' : 'bad') + '">' + r.len + '★ ' + r.pits + 'p ' + r.gates + 'g</span></div>';
+  }).join('') + (sorted.length > 120 ? '<p class="muted small">…and ' + (sorted.length - 120) + ' more</p>' : '');
+}
+
+/* ---------- render: phases, library, overview ---------- */
+function phaseBadges(p){
+  if (!p.pool.length) return '<span class="badge">empty</span>';
+  let e = 0, w = 0, routes = []; for (const c of p.pool){ const A = analyze(c, p); e += A.errors.length; w += A.warns.length; routes = routes.concat(A.routes); }
+  let b = e ? '<span class="badge err">' + e + ' error' + (e > 1 ? 's' : '') + '</span>' : '';
+  b += w ? '<span class="badge warn">' + w + ' warning' + (w > 1 ? 's' : '') + '</span>' : '';
+  if (!e && !w) b += '<span class="badge ok">ready</span>';
+  if (routes.length){ const a = Math.min(...routes.map(r => r.jumps)), z = Math.max(...routes.map(r => r.jumps));
+    b += '<span class="badge">' + routes.length + ' routes · ' + range(routes, r => r.len) + '★ · ' + fmtTime(jumpTime(a)) + (a === z ? '' : '–' + fmtTime(jumpTime(z))) + '</span>'; }
+  return b;
+}
+function renderPhases(){
+  const el = $('#phases');
+  el.innerHTML = state.phases.map((p,i) => '<div class="phase' + (i === state.active ? ' active' : '') + '" data-phase="' + i + '">'
+    + '<div class="row"><input type="text" data-pf="name" value="' + esc(p.name) + '" style="flex:1;font-weight:600"><button data-pm="-1" title="Move left" ' + (i === 0 ? 'disabled' : '') + '>◀</button><button data-pm="1" title="Move right" ' + (i === state.phases.length - 1 ? 'disabled' : '') + '>▶</button></div>'
+    + '<div class="row"><label>Theme</label><input type="text" data-pf="world" value="' + esc(p.world) + '" placeholder="e.g. opening act" style="flex:1"></div>'
+    + '<div class="row" style="align-items:flex-start"><label>' + (p.pool.length > 1 ? 'Random pick' : 'Constellation') + '</label><div class="seg">' + (p.pool.length ? p.pool.map((c, j) => '<button data-pc="' + j + '" class="' + (i === state.active && j === p.cur ? 'on' : '') + '" title="Edit this one">' + esc(c.name) + (p.pool.length > 1 ? ' <span class="muted">' + chance(p, c) + '%</span>' : '') + '</button>').join('') : '<span class="muted">none: add from the library</span>') + '</div></div>'
+    + '<div class="row"><label>Route ★</label><input type="number" min="2" data-pf="tMin" value="' + p.tMin + '"> to <input type="number" min="2" data-pf="tMax" value="' + p.tMax + '"></div>'
+    + '<div class="row"><label>Pitstops ≥</label><input type="number" min="0" data-pf="pMin" value="' + p.pMin + '"><span class="sp" style="flex:1"></span><button data-pdel title="Remove phase">✕</button></div>'
+    + '<textarea data-pf="notes" placeholder="Notes: boss idea, theme, difficulty…">' + esc(p.notes) + '</textarea>'
+    + '<div class="badges">' + phaseBadges(p) + '</div></div>').join('')
+    + '<div class="phase add" id="addPhase">+ Add phase</div>';
+  el.querySelectorAll('.phase[data-phase]').forEach(card => {
+    const i = +card.dataset.phase;
+    card.onclick = e => { if (e.target.closest('input,textarea,button')) return; if (state.active !== i){ state.active = i; sel = null; pinRoute = null; save(); render(); } };
+    card.querySelectorAll('[data-pf]').forEach(inp => inp.onchange = e => mutate(() => { const f = inp.dataset.pf, p = state.phases[i]; p[f] = inp.type === 'number' ? Math.max(0, +e.target.value || 0) : e.target.value; }));
+    card.querySelectorAll('[data-pc]').forEach(b => b.onclick = () => { state.active = i; state.phases[i].cur = +b.dataset.pc; sel = null; pinRoute = null; save(); render(); });
+    card.querySelectorAll('[data-pm]').forEach(b => b.onclick = () => mutate(() => { const j = i + +b.dataset.pm; const t = state.phases[i]; state.phases[i] = state.phases[j]; state.phases[j] = t; if (state.active === i) state.active = j; else if (state.active === j) state.active = i; }));
+    card.querySelector('[data-pdel]').onclick = e => { if (state.phases.length > 1) armed(e.currentTarget, () => mutate(() => { state.phases.splice(i,1); state.active = Math.min(state.active, state.phases.length - 1); sel = null; })); };
+  });
+  $('#addPhase').onclick = () => mutate(() => { state.phases.push({ name:'Phase ' + (state.phases.length + 1), world:'', notes:'', tMin:5, tMax:8, pMin:1, pool:[], cur:0 }); state.active = state.phases.length - 1; sel = null; });
+}
+function fitOf(cat, p){ const s = cat.spine; if (s >= p.tMin && s <= p.tMax) return ['good', 0]; const d = s < p.tMin ? p.tMin - s : s - p.tMax; return [d <= 2 ? 'ok' : 'poor', d]; }
+function thumb(stars, edges, size, lineKinds){
+  let s = '<svg width="' + size + '" height="' + size + '" viewBox="0 0 100 100">';
+  edges.forEach((e,i) => { const a = stars[e[0]], b = stars[e[1]], k = lineKinds ? lineKinds[i] : 'Side', st = LSTYLE[k];
+    s += '<line x1="' + (a[0]*100).toFixed(1) + '" y1="' + ((1-a[1])*100).toFixed(1) + '" x2="' + (b[0]*100).toFixed(1) + '" y2="' + ((1-b[1])*100).toFixed(1) + '" stroke="' + st.c + '" stroke-width="' + (k === 'Main' ? 1.8 : 1) + '" stroke-dasharray="' + (k === 'Link' ? '3 3' : k === 'Secret' ? '1 3' : '') + '" opacity="' + st.o + '"/>'; });
+  stars.forEach(p => s += '<circle cx="' + (p[0]*100).toFixed(1) + '" cy="' + ((1-p[1])*100).toFixed(1) + '" r="1.8" fill="#efe6d0"/>');
+  return s + '</svg>';
+}
+function renderLibrary(){
+  const q = $('#libSearch').value.replace(/\s+/gu, ' ').trim().toLowerCase(), sort = $('#libSort').value, hide = $('#libHideUsed').checked, p = phase();
+  const used = new Map(); state.phases.forEach(ph => ph.pool.forEach(c => used.set(c.catalogId, (used.has(c.catalogId) ? used.get(c.catalogId) + ', ' : '') + ph.name)));
+  let list = CATALOG.filter(c => !q || c.name.toLowerCase().includes(q) || (c.lat || '').toLowerCase().includes(q) || (c.alt || '').toLowerCase().includes(q) || (c.gen || '').toLowerCase().includes(q) || c.id.toLowerCase().includes(q) || c.stars.some(s => s.n.toLowerCase().includes(q)));
+  if (hide) list = list.filter(c => !used.has(c.id));
+  const by = { fit:(a,b) => fitOf(a,p)[1] - fitOf(b,p)[1] || b.forks - a.forks || a.rank - b.rank, name:(a,b) => a.name.localeCompare(b.name), size:(a,b) => b.stars.length - a.stars.length, rank:(a,b) => a.rank - b.rank || a.name.localeCompare(b.name) };
+  list.sort(by[sort]);
+  $('#libNote').innerHTML = 'Fit compares the figure\'s <b>spine</b> (stars on its longest end-to-end path) with ' + esc(p.name) + '\'s target of ' + p.tMin + '–' + p.tMax + ' stars. Forks are branching stars, and loops give alternate routes.';
+  $('#libList').innerHTML = list.map(c => {
+    const [f] = fitOf(c, p), u = used.get(c.id);
+    return '<div class="cat' + (u ? ' used' : '') + '">' + thumb(c.stars.map(s => [s.x, s.y]), c.edges, 64)
+      + '<div><div class="nm">' + esc(c.name) + (c.lat && c.lat !== c.name ? ' <span class="small muted">' + esc(c.lat) + '</span>' : '') + ' <span class="fit ' + f + '">' + f + '</span></div>'
+      + '<div class="st">' + c.stars.length + ' stars · spine ' + c.spine + ' · ' + c.forks + ' fork' + (c.forks === 1 ? '' : 's') + ' · ' + c.loops + ' loop' + (c.loops === 1 ? '' : 's') + (c.parts > 1 ? ' · ' + c.parts + ' pieces' : '') + '</div>'
+      + '<div class="act"><button data-use="' + c.id + '">' + (p.pool.length ? 'Add to ' : 'Use for ') + esc(p.name) + '</button>' + (u ? '<span class="small muted">in ' + esc(u) + '</span>' : '') + '</div></div></div>';
+  }).join('');
+  $('#libList').querySelectorAll('[data-use]').forEach(b => b.onclick = () => {
+    const cat = CATALOG.find(c => c.id === b.dataset.use), p = phase();
+    mutate(() => { p.pool.push(configFromCatalog(cat)); p.cur = p.pool.length - 1; sel = null; pinRoute = null; });
+    toast(cat.name + ' added to ' + p.name + (p.pool.length > 1 ? ' (' + p.pool.length + ' to pick from at random)' : '') + ' and auto-routed. Check the flow panel, then adjust.');
+  });
+}
+function renderOverview(){
+  let lo = 0, hi = 0, ok = true;
+  $('#ovgrid').innerHTML = state.phases.map((p,i) => {
+    if (!p.pool.length){ ok = false; return '<div class="ov"><div class="t">' + esc(p.name) + '</div><div class="s">No constellation</div></div>'; }
+    let mn = Infinity, mx = -Infinity;
+    const cards = p.pool.map((c, j) => { const {pos} = layout(c), A = analyze(c, p);
+      for (const r of A.routes){ mn = Math.min(mn, r.len); mx = Math.max(mx, r.len); }
+      const sz = p.pool.length > 1 ? 104 : 212;
+      return '<div data-ovc="' + i + ',' + j + '" style="display:inline-block;margin:2px;cursor:pointer" title="' + esc(c.name) + '">' + thumb(pos, c.lines.map(l => [l.a, l.b]), sz, c.lines.map(l => l.kind))
+        + '<div class="s">' + esc(c.name) + (p.pool.length > 1 ? ' · ' + chance(p, c) + '%' : (c.boss ? ' · ' + esc(c.boss) : '')) + '</div></div>'; }).join('');
+    if (mn === Infinity) ok = false; else { lo += mn; hi += mx; }
+    return '<div class="ov"><div class="t">' + esc(p.name) + (p.world ? ' · ' + esc(p.world) : '') + '</div><div class="s">' + (p.pool.length > 1 ? p.pool.length + ' constellations, one picked at random' : '') + '</div>' + cards
+      + '<div class="badges">' + phaseBadges(p) + '</div></div>';
+  }).join('');
+  $('#ovgrid').querySelectorAll('[data-ovc]').forEach(d => d.onclick = () => { const [i, j] = d.dataset.ovc.split(',').map(Number); state.active = i; state.phases[i].cur = j; sel = null; pinRoute = null; save(); render(); window.scrollTo({top:0, behavior:'smooth'}); });
+  $('#ovTotal').innerHTML = state.phases.length + ' phases · whole run ' + (ok ? lo + '–' + hi + ' stars, ' + fmtTime(jumpTime(lo - state.phases.length)) + '–' + fmtTime(jumpTime(hi - state.phases.length)) + ' of flight at no speed' : 'incomplete') + '. Order the phases with ◀ ▶ on each card.';
+  const js = $('#jumpSec'); if (document.activeElement !== js) js.value = state.jumpSeconds;
+}
+function renderLegend(){
+  const ln = k => '<span><svg width="34" height="10"><line x1="2" y1="5" x2="32" y2="5" stroke="' + LSTYLE[k].c + '" stroke-width="' + LSTYLE[k].w + '" stroke-dasharray="' + LSTYLE[k].d + '" opacity="' + LSTYLE[k].o + '"/></svg> ' + k + '</span>';
+  $('#legend').innerHTML = KINDS.map(k => '<span><b style="color:' + KIND[k].c + '">' + (KIND[k].l || '●') + '</b> ' + k + '</span>').join('') + '<span><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="none" stroke="#7ee07e" stroke-width="2"/></svg> Start</span>' + LKINDS.map(ln).join('');
+  $('#hintbar').innerHTML = linkTool ? (linkFrom === null ? 'Link tool: click the star the dashed line leaves from.' : 'Link tool: now click the star it leads to (Esc cancels).')
+    : 'Click to select · drag to nudge · <span class="kbd">1</span>–<span class="kbd">6</span> star kind · <span class="kbd">S</span>/<span class="kbd">B</span> start/boss · <span class="kbd">Q</span><span class="kbd">W</span><span class="kbd">E</span><span class="kbd">R</span><span class="kbd">T</span> line kind · <span class="kbd">F</span> flip · <span class="kbd">D</span> two-way · <span class="kbd">V</span> view · <span class="kbd">L</span> link tool · Shift+click two stars to link · <span class="kbd">Ctrl+Z</span> undo';
+}
+
+let currentAnalysis = {};
+function analyzeCurrent(){ currentAnalysis = cfg() ? analyze(cfg(), phase()) : {}; if (pinRoute !== null && !(currentAnalysis.routes && currentAnalysis.routes[pinRoute])) pinRoute = null; }
+function render(){ analyzeCurrent(); renderPhases(); renderLibrary(); renderMap(); renderInspector(); renderFlow(); renderOverview(); renderLegend();
+  $('#bUndo').disabled = !undoStack.length; $('#bRedo').disabled = !redoStack.length;
+  $('#tLink').classList.toggle('on', linkTool); }
+function renderLive(){ analyzeCurrent(); renderMap(); renderFlow(); }
+
+/* ---------- edits ---------- */
+function setKind(i, k){ mutate(() => { const c = cfg(), s = c.stars[i]; s.kind = k; if (k === 'Boss') c.bossStar = i;
+  if (k === 'Portal'){ if (typeof s.portal !== 'number'){ const used = new Map(); c.stars.forEach((x, j) => { if (j !== i && x.kind === 'Portal') used.set(x.portal, (used.get(x.portal) || 0) + 1); });
+      let pick = [...used].find(([, n]) => n === 1); if (pick) s.portal = pick[0]; else { let f = 0; while (used.has(f)) f++; s.portal = f; } } }
+  else { delete s.portal; delete s.exit; } }); }
+function portalRow(c, i){
+  const s = c.stars[i], used = new Set(c.stars.filter(x => x.kind === 'Portal').map(x => x.portal)); let next = 0; while (used.has(next)) next++;
+  const opts = [...used].sort((a, b) => a - b).concat(used.has(next) ? [] : [next]);
+  const btn = k => '<button data-pair="' + k + '" class="' + (s.portal === k ? 'on' : '') + '" title="' + PAIR_NAMES[k % PAIR_NAMES.length] + '"><svg width="16" height="16" viewBox="-9 -9 18 18" style="vertical-align:middle">' + pairShape(k, 7, pairColor(k)) + '</svg>' + (used.has(k) ? '' : ' new') + '</button>';
+  const p = portalPartner(c, i);
+  if (p < 0) return '<div class="row"><label>Portal pair</label><div class="seg">' + opts.map(btn).join('') + '</div></div><div class="row small muted">No partner yet: mark another star as a portal in this pair.</div>';
+  const isExit = portalExit(c, s.portal) === i;
+  return '<div class="row"><label>Portal pair</label><div class="seg">' + opts.map(btn).join('') + '</div></div>'
+    + '<div class="row"><label>Role</label><div class="seg"><button data-prole="in" class="' + (isExit ? '' : 'on') + '">Entrance</button><button data-prole="out" class="' + (isExit ? 'on' : '') + '">Exit</button></div></div>'
+    + '<div class="row small muted">' + (isExit ? 'Exit of ' + link(p) + '. Teleported here: instant, no flight time, not a level. Reached by a line instead, it' + "\x27" + 's an ordinary star the player flies past.' : 'Entrance: flying in teleports the player to ' + link(p) + ' (instant, no flight time, not a level). One-way.') + '</div>';
+}
+function setPair(i, k){ mutate(() => { cfg().stars[i].portal = k; }); }
+function setPortalRole(i, exit){ mutate(() => { const c = cfg(), p = portalPartner(c, i); if (p < 0) return; c.stars[i].exit = exit; c.stars[p].exit = !exit; }); }
+function setLineKind(i, k){ mutate(() => { const l = cfg().lines[i]; l.kind = k; if (k === 'Secret' && !l.key) l.key = 'warp-perfect'; }); }
+function flipLine(i){ mutate(() => { const l = cfg().lines[i]; const t = l.a; l.a = l.b; l.b = t;
+  if (l.both){ const g = l.gate; l.gate = l.gateRev; l.gateRev = g; const k = l.cont; l.cont = l.contRev; l.contRev = k; } }); }
+function removeLine(i){ mutate(() => { cfg().lines.splice(i, 1); sel = null; }); }
+function addLink(a, b){
+  const c = cfg(); if (a === b) return;
+  if (c.lines.some(l => (l.a === a && l.b === b) || (l.a === b && l.b === a))){ toast('Those stars are already connected. Select the line to change it.'); return; }
+  mutate(() => { c.lines.push({ a, b, kind:'Link', key:'', custom:true }); sel = { t:'line', i:c.lines.length - 1 }; });
+}
+// confirm() is blocked in some viewers: destructive buttons ask for a second click instead (and Undo still works)
+function armed(btn, fn){
+  if (btn.dataset.armed){ fn(); return; }
+  const was = btn.innerHTML; btn.dataset.armed = 1; btn.innerHTML = 'Click again'; btn.classList.add('on');
+  setTimeout(() => { if (btn.isConnected){ delete btn.dataset.armed; btn.innerHTML = was; btn.classList.remove('on'); } }, 2500);
+}
+function toast(t){ const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => el.style.display = 'none', 2600); }
+
+/* ---------- export / import ---------- */
+function slug(s){ return s.toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, '').trim().replace(/[\s_]+/g, '-') || 'star'; }
+function buildPlan(){
+  const game = state.phases.map(p => ({ phase:p.name, theme:p.world, notes:p.notes, constellations:p.pool.map(c => {
+    const {pos} = layout(c), ids = new Set();
+    const stars = c.stars.map((s,i) => { let id = slug(s.label), k = 2; while (ids.has(id)) id = slug(s.label) + '-' + k++; ids.add(id);
+      return { id, label:s.label, x:+pos[i][0].toFixed(4), y:+pos[i][1].toFixed(4), kind:s.kind, scene:s.scene || '', portalPair:(s.kind === 'Portal' ? s.portal | 0 : null), portalRole:(s.kind === 'Portal' ? (portalExit(c, s.portal) === i ? 'exit' : portalPartner(c, i) >= 0 ? 'entrance' : null) : null) }; });
+    return { name:c.name, catalogId:c.catalogId, alias:((CATALOG.find(x => x.id === c.catalogId) || {}).lat || ""), bossTheme:c.boss, weight:c.weight, startStar:c.start, bossStar:c.bossStar, stars,
+      lines:c.lines.map(l => ({ from:l.a, to:l.b, kind:l.kind, secretKey:l.kind === 'Secret' ? l.key : '', gateAngle:(typeof l.gate === 'number' ? l.gate : null), keepFollowing: l.kind === 'Main' || !!l.cont,
+      twoWay: !!l.both && l.kind !== 'Main', gateAngleReverse:(l.both && typeof l.gateRev === 'number' ? l.gateRev : null), keepFollowingReverse: !!l.both && !!l.contRev })) };
+  }) }));
+  const editor = JSON.parse(JSON.stringify(state)), was = (HUB.data && HUB.data.editor) || {};
+  editor.active = was.active | 0;
+  editor.phases.forEach((p, i) => { const w = (was.phases || [])[i]; p.cur = w && w.cur < p.pool.length ? w.cur : 0; });
+  const out = { format:'hamster-route-plan', version:2, exported:(HUB.data && HUB.data.exported) || new Date().toISOString(), jumpSeconds:state.jumpSeconds, game, editor };
+  return out;
+}
+
+/* ---------- input ---------- */
+let drag = null;
+function svgPoint(e){ const svg = $('#map'), pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; const p = pt.matrixTransform(svg.getScreenCTM().inverse()); return [p.x / 1000, 1 - p.y / 1000]; }
+$('#map').addEventListener('pointerdown', e => {
+  const c = cfg(); if (!c) return;
+  const st = e.target.closest('[data-star]'), ln = e.target.closest('[data-line]');
+  if (st){
+    const i = +st.dataset.star;
+    if (linkTool || e.shiftKey){
+      if (linkFrom === null){ linkFrom = i; if (!linkTool) linkTool = 'shift'; render(); }
+      else { const a = linkFrom; linkFrom = null; if (linkTool === 'shift') linkTool = false; addLink(a, i); }
+      return;
+    }
+    drag = { i, start:svgPoint(e), moved:false, snap:JSON.stringify(state) };
+    frozenView = lastView;
+    $('#map').setPointerCapture(e.pointerId);
+    return;
+  }
+  if (ln){ sel = { t:'line', i:+ln.dataset.line }; render(); return; }
+  if (linkFrom !== null){ linkFrom = null; if (linkTool === 'shift') linkTool = false; }
+  sel = null; render();
+});
+$('#map').addEventListener('pointermove', e => {
+  if (!drag) return; const c = cfg(), p = svgPoint(e);
+  if (!drag.moved && Math.hypot(p[0] - drag.start[0], p[1] - drag.start[1]) < .008) return;
+  if (!drag.moved){ drag.moved = true; undoStack.push(drag.snap); redoStack.length = 0; }
+  const {base} = layout(c), s = c.stars[drag.i], q = frozenView ? frozenView.inv(p) : p;
+  s.dx = clamp(q[0], .02, .98) - base[drag.i][0]; s.dy = clamp(q[1], .02, .98) - base[drag.i][1];
+  renderLive();
+});
+$('#map').addEventListener('pointerup', e => {
+  if (!drag) return; const d = drag; drag = null; frozenView = null;
+  if (d.moved){ save(); render(); } else { sel = { t:'star', i:d.i }; render(); }
+});
+document.addEventListener('click', e => { const a = e.target.closest('a[data-star]'); if (a && cfg()){ sel = { t:'star', i:+a.dataset.star }; render(); } });
+$('#routes').addEventListener('mouseover', e => { const r = e.target.closest('[data-route]'); const v = r ? +r.dataset.route : null; if (v !== hoverRoute){ hoverRoute = v; renderMap(); } });
+$('#routes').addEventListener('mouseleave', () => { hoverRoute = null; renderMap(); });
+$('#routes').addEventListener('click', e => { const r = e.target.closest('[data-route]'); if (!r) return; const v = +r.dataset.route; pinRoute = pinRoute === v ? null : v; renderMap(); renderFlow(); });
+document.addEventListener('keydown', e => {
+  if (e.target.closest('input,textarea,select')) return;
+  const c = cfg(), k = e.key.toLowerCase();
+  if ((e.ctrlKey || e.metaKey) && k === 'z'){ e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
+  if ((e.ctrlKey || e.metaKey) && k === 'y'){ e.preventDefault(); redo(); return; }
+  if (k === 'escape'){ sel = null; linkFrom = null; linkTool = false; $('#help').style.display = 'none'; render(); return; }
+  if (!c) return;
+  if (k === 'v'){ setViewMode(viewMode === 'sky' ? 'flight' : 'sky'); return; }
+  if (k === 'l'){ linkTool = !linkTool; linkFrom = null; render(); return; }
+  if (sel && sel.t === 'star'){
+    const i = sel.i;
+    const idx = '123456'.indexOf(k); if (idx >= 0){ setKind(i, KINDS[idx]); return; }
+    if (k === 's'){ mutate(() => c.start = i); return; }
+    if (k === 'b'){ mutate(() => { c.bossStar = i; c.stars[i].kind = 'Boss'; }); return; }
+  }
+  if (sel && sel.t === 'line'){
+    const m = { q:'Main', w:'Side', e:'Link', r:'Secret', t:'Decor' }[k]; if (m){ setLineKind(sel.i, m); return; }
+    if (k === 'f'){ flipLine(sel.i); return; }
+    if (k === 'c'){ const b = document.querySelector('#inspector [data-cont]:not([disabled])'); if (b) setCont(+b.dataset.cont); return; }
+    if (k === 'd'){ toggleBoth(sel.i); return; }
+    if (k === 'delete' || k === 'backspace'){ e.preventDefault(); removeLine(sel.i); return; }
+  }
+});
+$('#bUndo').onclick = undo; $('#bRedo').onclick = redo;
+$('#jumpSec').onchange = e => mutate(() => state.jumpSeconds = Math.max(5, +e.target.value || 60));
+$('#bHelp').onclick = () => $('#help').style.display = 'flex';
+$('#bHelpClose').onclick = () => $('#help').style.display = 'none';
+$('#help').onclick = e => { if (e.target.id === 'help') $('#help').style.display = 'none'; };
+$('#tLink').onclick = () => { linkTool = !linkTool; linkFrom = null; render(); };
+$('#tAuto').onclick = () => { if (cfg()) mutate(() => autoRoute(cfg(), false)); };
+$('#tAutoEnds').onclick = () => { if (cfg()) mutate(() => autoRoute(cfg(), true)); };
+$('#tKinds').onclick = () => { if (cfg()) mutate(() => suggestKinds(cfg())); };
+$('#vSky').onclick = () => setViewMode('sky');
+$('#vFlight').onclick = () => setViewMode('flight');
+$('#tLabels').onchange = e => { showLabels = e.target.checked; renderMap(); };
+$('#tGates').onchange = e => { showGates = e.target.checked; renderMap(); };
+$('#tSecret').onchange = e => { countSecret = e.target.checked; render(); };
+$('#libSearch').oninput = renderLibrary; $('#libSort').onchange = renderLibrary; $('#libHideUsed').onchange = renderLibrary;
+
+state = load();
+render();
+renderViewButtons();
+});
+parent.postMessage({ type: 'planner:ready' }, '*');
+</script>
+</body>
+</html>

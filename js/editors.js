@@ -3,7 +3,7 @@
 import { content } from './content.js';
 
 /** Editor pages by the "editor" name in hub.json. */
-const PAGES = { forge: 'editors/forge/index.html' };
+const PAGES = { forge: 'editors/forge/index.html', planner: 'editors/planner/index.html' };
 
 /** Open editor frames for the loaded branch, by type id. */
 const frames = new Map();
