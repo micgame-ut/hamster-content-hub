@@ -6,5 +6,5 @@ export const config = {
   contentRoot: 'Content',
   draftPrefix: 'content/',
   // Cloudflare Worker that finishes GitHub sign-in; empty until it is deployed (token sign-in still works).
-  authUrl: ''
+  authUrl: 'https://hamster-hub-auth.pcjam-dev.workers.dev'
 };
