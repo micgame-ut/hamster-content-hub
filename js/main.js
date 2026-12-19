@@ -4,6 +4,7 @@ import { hub } from './bus.js';
 import { auth } from './auth.js';
 import { content } from './content.js';
 import { drafts, baseBranch } from './drafts.js';
+import { diff } from './diff.js';
 
 const $ = id => document.getElementById(id);
 /** Makes an element with properties and children. */
@@ -55,13 +56,38 @@ function openType(id) {
     el('p', { className: 'dim', textContent: `The ${t.entry.editor} editor moves in here next.` })));
 }
 
-/** Changes panel: files that differ from the loaded branch. */
+/** Changes panel: readable lines for every edit since the last save. */
 function renderChanges() {
   const files = content.dirty();
-  $('changeCount').textContent = files.length;
-  $('changeList').replaceChildren(...files.map(f => el('li', { textContent: f.path })));
+  const lines = [];
+  for (const f of files) {
+    const t = content.get(f.id);
+    lines.push(...diff(JSON.parse(f.before), t.data, t.schema, t.entry.title));
+  }
+  $('changeCount').textContent = lines.length;
+  $('changeList').replaceChildren(...lines.map(l => el('li', { textContent: l })));
   $('saveDraft').disabled = files.length === 0;
   $('saveDraft').textContent = drafts.isDraft(content.branch) ? 'Save' : 'Save as draft';
+  updatePrButton();
+}
+
+/** The pull request for the loaded draft (null when none), refreshed on load, save and open. */
+let currentPr = null;
+
+/** PR button: Open PR, Mark ready for review (draft PR) or View PR (open for review). */
+function updatePrButton() {
+  const b = $('openPr');
+  const onDraft = drafts.isDraft(content.branch);
+  if (currentPr && currentPr.draft) { b.textContent = 'Mark ready for review'; b.disabled = false; }
+  else if (currentPr) { b.textContent = `View PR #${currentPr.number}`; b.disabled = false; }
+  else { b.textContent = 'Open PR'; b.disabled = !onDraft || content.dirty().length > 0; }
+}
+
+/** Looks up the loaded draft's pull request. */
+async function refreshPrState() {
+  currentPr = null;
+  if (drafts.isDraft(content.branch)) { try { currentPr = await drafts.findPr(); } catch (e) { toast(e.message); } }
+  updatePrButton();
 }
 
 /** Loads a branch and redraws everything that depends on it. */
@@ -72,6 +98,7 @@ async function loadBranch(branch) {
     await content.load(branch);
     renderTypes();
     renderChanges();
+    refreshPrState();
     const first = content.types.keys().next().value;
     if (first) openType(first);
   } catch (e) {
@@ -131,9 +158,23 @@ $('newDraft').addEventListener('click', () => { if (okToLeave()) newDraft(false)
 $('saveDraft').addEventListener('click', async () => {
   if (!drafts.isDraft(content.branch)) { newDraft(true); return; }
   $('saveDraft').disabled = true;
-  try { await drafts.save(); toast('Saved to ' + content.branch); }
+  try {
+    await drafts.save();
+    toast('Saved to ' + content.branch);
+    if (currentPr) { await drafts.refreshPr(); toast(`Saved; PR #${currentPr.number} summary updated`); }
+  }
   catch (e) { toast(e.message, 6000); }
   renderChanges();
+});
+$('openPr').addEventListener('click', async () => {
+  const b = $('openPr');
+  b.disabled = true;
+  try {
+    if (currentPr && currentPr.draft) { await drafts.markReady(currentPr); toast(`PR #${currentPr.number} is ready for review`); }
+    else if (currentPr) { window.open(currentPr.html_url, '_blank', 'noopener'); }
+    else { const pr = await drafts.openPr(); toast(`Opened PR #${pr.number}`); window.open(pr.html_url, '_blank', 'noopener'); }
+  } catch (e) { toast(e.message, 6000); }
+  await refreshPrState();
 });
 window.addEventListener('beforeunload', e => { if (content.dirty().length) e.preventDefault(); });
 
