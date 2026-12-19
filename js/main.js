@@ -5,6 +5,7 @@ import { auth } from './auth.js';
 import { content } from './content.js';
 import { drafts, baseBranch } from './drafts.js';
 import { diff } from './diff.js';
+import { board } from './board.js';
 
 const $ = id => document.getElementById(id);
 /** Makes an element with properties and children. */
@@ -176,6 +177,48 @@ $('openPr').addEventListener('click', async () => {
   } catch (e) { toast(e.message, 6000); }
   await refreshPrState();
 });
+/** Drafts board: three columns of cards, loaded fresh each time it opens. */
+async function showBoard() {
+  for (const b of document.querySelectorAll('.navlink')) b.classList.toggle('active', b.dataset.view === 'board');
+  $('editorHost').hidden = true;
+  const host = $('boardHost');
+  host.hidden = false;
+  const refresh = el('button', { type: 'button', textContent: 'Refresh' });
+  refresh.addEventListener('click', showBoard);
+  host.replaceChildren(el('div', { className: 'boardhead' }, el('h1', { textContent: 'Drafts board' }), refresh), el('p', { className: 'placeholder dim', textContent: 'Loading drafts…' }));
+  let cards;
+  try { cards = await board.load(); }
+  catch (e) { host.lastChild.textContent = e.message; host.lastChild.className = 'placeholder error'; return; }
+  const columns = [['drafts', 'Drafts', 'Being edited; no pull request yet, or a draft PR.'], ['review', 'In review', 'Pull request open, waiting for a review.'], ['ready', 'Ready', 'Approved; merge on GitHub to send it to the game.']];
+  host.lastChild.replaceWith(el('div', { className: 'columns' }, ...columns.map(([key, title, hint]) => {
+    const mine = cards.filter(c => c.column === key);
+    return el('section', { className: 'column' },
+      el('h2', { textContent: `${title} ` }, el('span', { className: 'dim', textContent: String(mine.length) })),
+      el('p', { className: 'dim hint', textContent: hint }),
+      ...mine.map(card));
+  })));
+}
+
+/** One draft card. */
+function card(c) {
+  const open = el('button', { type: 'button', textContent: 'Open draft' });
+  open.addEventListener('click', async () => { if (!okToLeave()) return; await loadBranch(c.branch); });
+  const buttons = [open];
+  if (c.pr) {
+    const view = el('button', { type: 'button', textContent: `PR #${c.pr.number}` });
+    view.addEventListener('click', () => window.open(c.pr.html_url, '_blank', 'noopener'));
+    buttons.push(view);
+  }
+  const when = c.updated ? new Date(c.updated).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '';
+  return el('article', { className: 'card' },
+    el('h3', { textContent: c.name }),
+    el('p', { className: 'meta', textContent: `${c.author} · ${when}` }),
+    el('p', { className: 'meta', textContent: `${c.files} file${c.files === 1 ? '' : 's'} changed · ${c.ahead} save${c.ahead === 1 ? '' : 's'}${c.behind ? ` · ${c.behind} behind ${baseBranch}` : ''}` }),
+    c.flag ? el('p', { className: c.flag === 'Changes requested' ? 'flag warn' : 'flag', textContent: c.flag }) : '',
+    el('div', { className: 'cardbuttons' }, ...buttons));
+}
+
+document.querySelector('[data-view="board"]').addEventListener('click', () => { if (auth.user) showBoard(); });
 window.addEventListener('beforeunload', e => { if (content.dirty().length) e.preventDefault(); });
 
 // Local testing only: the console can reach the modules (no editors exist yet to make edits with).
