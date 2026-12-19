@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hamster Content Hub</title>
+<link rel="stylesheet" href="css/hub.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">Hamster <span>Content Hub</span></div>
+  <div class="branch" id="branchBox" hidden>
+    <label for="branchPicker">Draft</label>
+    <select id="branchPicker"></select>
+    <button id="newDraft" type="button">New draft</button>
+  </div>
+  <div class="actions" id="actionBox" hidden>
+    <button id="saveDraft" type="button" disabled>Save</button>
+    <button id="openPr" type="button" class="primary" disabled>Open PR</button>
+  </div>
+  <div class="user" id="userBox"></div>
+</header>
+
+<div class="layout">
+  <nav class="sidebar" id="sidebar" aria-label="Editors">
+    <h2>Content</h2>
+    <ul id="typeList"></ul>
+    <h2>Review</h2>
+    <ul><li><button type="button" data-view="board" class="navlink">Drafts board</button></li></ul>
+  </nav>
+
+  <main class="main" id="main">
+    <section class="signin" id="signin">
+      <h1>Sign in to edit game content</h1>
+      <p>The hub reads and writes the game repo through GitHub. Nothing is stored on this site.</p>
+      <button id="signinGithub" type="button" class="primary">Sign in with GitHub</button>
+      <details>
+        <summary>Use a personal token instead</summary>
+        <p>Create a fine-grained token with access to the game repo only: Contents and Pull requests, read and write.</p>
+        <input id="tokenInput" type="password" autocomplete="off" placeholder="github_pat_...">
+        <button id="tokenUse" type="button">Use token</button>
+      </details>
+      <p class="status" id="signinStatus"></p>
+    </section>
+    <section class="editor" id="editorHost" hidden></section>
+    <section class="board" id="boardHost" hidden></section>
+  </main>
+
+  <aside class="panel" id="panel" hidden>
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" data-tab="errors" class="active">Errors <span id="errorCount">0</span></button>
+      <button type="button" role="tab" data-tab="changes">Changes <span id="changeCount">0</span></button>
+    </div>
+    <ol id="errorList" class="list"></ol>
+    <ol id="changeList" class="list" hidden></ol>
+  </aside>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
