@@ -7,6 +7,7 @@ import { drafts, baseBranch } from './drafts.js';
 import { diff } from './diff.js';
 import { board } from './board.js';
 import { validateAll, resetValidation } from './validate.js';
+import { hasEditor, showEditor, hideEditors, clearEditors, listenToEditors } from './editors.js';
 
 const $ = id => document.getElementById(id);
 /** Makes an element with properties and children. */
@@ -50,8 +51,11 @@ function openType(id) {
   $('boardHost').hidden = true;
   const host = $('editorHost');
   host.hidden = false;
+  host.querySelector('.placeholder')?.remove();
+  if (hasEditor(id)) { showEditor(id, host); return; }
+  hideEditors();
   const rows = Array.isArray(t.data.items) ? `${t.data.items.length} rows` : Array.isArray(t.data.game) ? `${t.data.game.length} phases` : '';
-  host.replaceChildren(el('div', { className: 'placeholder' },
+  host.append(el('div', { className: 'placeholder' },
     el('h1', { textContent: t.entry.title }),
     el('p', { textContent: `${config.contentRoot}/${t.entry.path} on ${content.branch} · ${rows}` }),
     el('p', { textContent: `Schema: ${t.schema ? t.schema.title : 'missing'} · Catalogs: ${Object.keys(t.catalogs).join(', ') || 'none'}` }),
@@ -113,6 +117,7 @@ async function refreshPrState() {
 
 /** Loads a branch and redraws everything that depends on it. */
 async function loadBranch(branch) {
+  clearEditors();
   $('editorHost').hidden = false;
   $('editorHost').replaceChildren(el('p', { className: 'placeholder', textContent: `Loading ${branch}…` }));
   try {
@@ -257,5 +262,6 @@ for (const tab of document.querySelectorAll('.tabs button')) tab.addEventListene
   $('changeList').hidden = tab.dataset.tab !== 'changes';
 });
 
+listenToEditors(message => toast(message, 5000));
 hub.emit('boot', config);
 auth.restore();

@@ -1,0 +1,841 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Item Forge (content hub)</title>
+<meta name="claude:search" content="An item editor for a roguelite orbit shooter. Browse, create and edit items, actives, consumables, level-up cards and shot types, see each one on the 3D hamster-ball player with its firing bolts, and combine them on a loadout bench that totals their stats and shows shared synergy tags. Exports JSON for a Unity importer.">
+<style>
+:root{
+  --bg:#0b0a12; --panel:#14121f; --panel2:#1b1829; --line:#2c2840; --text:#ece6d6; --dim:#9a93ad; --faint:#5f5874;
+  --gold:#f5c542; --red:#ff5d5d; --cyan:#4fd6d0; --orange:#ff9a3c; --violet:#b48cff; --green:#7ee07e;
+}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--text);font:13px/1.45 system-ui,Segoe UI,Roboto,sans-serif;height:100%}
+button,input,select,textarea{font:inherit;color:inherit}
+button{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 10px;cursor:pointer}
+button:hover{border-color:var(--dim)}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+button.on{background:#3a3150;border-color:var(--gold);color:#fff}
+button.primary{background:#3b3015;border-color:var(--gold)}
+button.mini{padding:1px 7px;font-size:12px}
+input[type=text],input[type=number],input[type=search],select,textarea{background:#0f0d18;border:1px solid var(--line);border-radius:5px;padding:4px 6px;width:100%}
+input[type=number]{width:72px}
+input[type=color]{width:40px;height:28px;padding:0;border:1px solid var(--line);border-radius:5px;background:none}
+textarea{resize:vertical;min-height:44px}
+h2{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);margin:0 0 8px;font-weight:600}
+h3{font-size:11px;margin:14px 0 6px;color:var(--dim);text-transform:uppercase;letter-spacing:.06em;font-weight:600}
+header{display:flex;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid var(--line);background:#0e0c17;flex-wrap:wrap}
+header h1{font-size:17px;margin:0 8px 0 0;font-weight:650}
+header .sp{flex:1}
+#saved{color:var(--faint);font-size:12px}
+main{display:grid;grid-template-columns:300px minmax(0,1fr) 380px;height:calc(100vh - 53px)}
+@media(max-width:1100px){main{grid-template-columns:260px minmax(0,1fr);height:auto}#editor{grid-column:1/-1;border-left:0;border-top:1px solid var(--line)}}
+@media(max-width:720px){main{grid-template-columns:minmax(0,1fr)}#list{max-height:45vh}#center{min-height:70vh}}
+#list{border-right:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden}
+#listTop{padding:10px;border-bottom:1px solid var(--line);display:grid;gap:6px}
+.chips{display:flex;flex-wrap:wrap;gap:4px}
+.chip{font-size:11px;padding:1px 8px;border-radius:999px;border:1px solid var(--line);background:#0f0d18;cursor:pointer;color:var(--dim)}
+.chip.on{color:#fff;border-color:var(--gold);background:#2c2540}
+#rows{overflow:auto;flex:1;padding:4px 0}
+.grp{font-size:11px;color:var(--faint);text-transform:uppercase;letter-spacing:.06em;padding:8px 12px 2px}
+.row{display:grid;grid-template-columns:8px minmax(0,1fr) auto;gap:8px;align-items:center;padding:5px 10px 5px 12px;cursor:pointer;border-left:2px solid transparent}
+.row:hover{background:#15121f}
+.row.sel{background:#201b30;border-left-color:var(--gold)}
+.row .dot{width:8px;height:8px;border-radius:50%}
+.row .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .sub{font-size:11px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .warn{color:var(--orange)}
+.row .add{opacity:0}
+.row:hover .add,.row.sel .add{opacity:1}
+.pill{font-size:10px;padding:0 6px;border-radius:999px;border:1px solid currentColor;white-space:nowrap}
+#center{display:grid;grid-template-rows:minmax(300px,1fr) auto;overflow:hidden}
+#view{position:relative;overflow:hidden;background:radial-gradient(ellipse at 50% 40%,#1a1530 0%,#0b0a12 70%)}
+#view canvas{display:block;width:100%;height:100%}
+#viewBar{position:absolute;left:10px;top:10px;right:10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;pointer-events:none}
+#viewBar>*{pointer-events:auto}
+#viewBar select{width:auto}
+#viewTitle{position:absolute;left:12px;bottom:10px;right:12px;pointer-events:none}
+#viewTitle b{font-size:22px;display:block;line-height:1.1}
+#viewTitle span{color:var(--dim)}
+#noGl{position:absolute;inset:0;display:none;place-items:center;color:var(--dim);padding:20px;text-align:center}
+#bench{border-top:1px solid var(--line);background:var(--panel);padding:10px 12px;max-height:46vh;overflow:auto}
+#bench.drop{outline:2px dashed var(--gold);outline-offset:-4px}
+#benchHead{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+#benchHead select{width:auto}
+#benchGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.ent{display:flex;align-items:center;gap:6px;padding:3px 0;border-bottom:1px solid #1f1b2c}
+.ent .nm{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ent .n{min-width:34px;text-align:center;color:var(--gold)}
+.stat{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;padding:3px 0;border-bottom:1px solid #1f1b2c}
+.stat .bar{grid-column:1/-1;height:4px;background:#221d33;border-radius:2px;overflow:hidden}
+.stat .bar i{display:block;height:100%;background:var(--gold)}
+.up{color:var(--green)} .down{color:var(--red)}
+.syn{padding:3px 0;border-bottom:1px solid #1f1b2c}
+.syn b{color:var(--cyan)}
+.rule{padding:4px 0;border-bottom:1px solid #1f1b2c;color:var(--dim)}
+.rule b{color:var(--text)}
+#editor{border-left:1px solid var(--line);overflow:auto;padding:12px 14px 40px;background:var(--panel)}
+.f{display:grid;gap:3px;margin-bottom:9px}
+.f label{font-size:11px;color:var(--dim)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.idline{display:flex;gap:6px;align-items:center;color:var(--faint);font-size:12px}
+.idline code{color:var(--dim)}
+.srow{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) 72px 24px;gap:5px;align-items:center;margin-bottom:4px}
+.srow .say{grid-column:1/-1;font-size:11px;color:var(--cyan);margin:-2px 0 4px}
+.warnbox{background:#2a1a10;border:1px solid #6b3b17;color:#ffc89a;border-radius:6px;padding:6px 8px;margin-bottom:10px;font-size:12px}
+.note{color:var(--faint);font-size:12px}
+.ro{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:12px;color:var(--dim)}
+.ro b{color:var(--text);font-weight:500}
+#toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#2c2540;border:1px solid var(--gold);padding:8px 14px;border-radius:8px;display:none;z-index:20}
+.modal{position:fixed;inset:0;background:#000a;display:none;place-items:center;z-index:30;padding:16px}
+.modal>div{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;max-width:640px;width:100%;max-height:85vh;overflow:auto}
+.modal textarea{min-height:240px;font-family:ui-monospace,Consolas,monospace;font-size:12px}
+#help p{margin:0 0 8px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Item Forge</h1>
+  <span id="count" class="note"></span>
+  <span class="sp"></span>
+  <span id="saved"></span>
+  <button id="undoBtn" title="Undo (Ctrl+Z)">Undo</button>
+  <button id="redoBtn" title="Redo (Ctrl+Y)">Redo</button>
+  <button id="addBtn">+ New</button>
+  <button id="helpBtn">How it works</button>
+  </header>
+<main>
+  <section id="list">
+    <div id="listTop">
+      <input type="search" id="q" placeholder="Search name, effect, tags, notes">
+      <div class="chips" id="fKind"></div>
+      <div class="chips" id="fPool"></div>
+      <div class="chips" id="fStatus"></div>
+      <div style="display:flex;gap:6px"><select id="fTier"><option value="">Any tier</option><option>Standard</option><option>Rare</option></select><select id="fTag"><option value="">Any tag</option></select></div>
+    </div>
+    <div id="rows" tabindex="0"></div>
+  </section>
+  <section id="center">
+    <div id="view">
+      <div id="viewBar">
+        <button id="modeItem" class="on">Item</button><button id="modeBench">Bench</button>
+        <select id="anim" title="Apollo's animation"><option>Float</option><option>Idle</option><option>Scurry</option><option>Hit</option></select>
+        <button id="camGame">Game view</button><button id="camOrbit">Orbit view</button>
+        <button id="fireBtn" class="on">Firing</button>
+      </div>
+      <div id="viewTitle"><b id="vtName"></b><span id="vtSub"></span></div>
+      <div id="noGl">The 3D view needs WebGL and an internet connection (three.js loads from a CDN). Everything else works without it.</div>
+    </div>
+    <div id="bench">
+      <div id="benchHead">
+        <h2 style="margin:0">Loadout bench</h2>
+        <select id="benchShot" title="Shot type"></select>
+        <button id="benchRandom" class="mini">Random build</button>
+        <button id="benchClear" class="mini">Clear</button>
+        <select id="presetSel"><option value="">Presets…</option></select>
+        <button id="presetSave" class="mini">Save preset</button>
+        <button id="benchCopy" class="mini">Copy as text</button>
+      </div>
+      <div id="benchGrid"></div>
+    </div>
+  </section>
+  <section id="editor"></section>
+</main>
+<div id="toast"></div>
+<div class="modal" id="addModal"><div><h2>New</h2><div id="addKinds" class="chips" style="gap:8px"></div><p><button id="addClose">Cancel</button></p></div></div>
+<div class="modal" id="help"><div>
+  <h2>How it works</h2>
+  <p><b>Edit</b> items on the right; every change shows in the hub's Changes panel, and Undo / Redo cover the last 50 edits. Ids never change when you rename, so Unity keeps matching the same asset.</p>
+  <p><b>Look</b> through items with the list (arrow keys work). The 3D view shows the selected item's part on the ship and its effect on the bolt. <b>Bench</b> mode shows a whole loadout: add rows with <b>+</b> or by dragging them onto the bench; cards count stacks, items count levels; stats use the game's formula and the bolt grows with Fire Power and Shot Speed as it does in game.</p>
+  <p><b>Save</b> and <b>Open PR</b> are in the hub's top bar. When the pull request is merged, Unity imports the items by itself: items, actives, consumables and batteries become <code>SO_Item_*</code> assets, cards update their <code>SO_Ability_*</code>; shot types stay edited in Unity. Nothing is ever deleted by an import.</p>
+  <p>Shot type numbers, stats and bolt sizes come from the game through <b>Tools &gt; Hamster &gt; Export Item Catalog</b> and load from <code>Content/_catalogs/item_catalog.json</code> on the branch you are editing.</p>
+  <p><button id="helpClose">Close</button></p>
+</div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+// Content hub edition: the hub posts { type:'forge:init', items, catalog, ship, apollo } after this page says it is ready.
+// Every edit posts { type:'forge:changed', data } back; the hub saves drafts. Nothing about the game is stored in this file.
+window.addEventListener('message', function onInit(ev) {
+if (ev.source !== parent || !ev.data || ev.data.type !== 'forge:init') return; // sandboxed: the page has no origin of its own
+window.removeEventListener('message', onInit);
+const HUB = ev.data;
+{
+/* ---------- data from the hub ---------- */
+const CATALOG = HUB.catalog || null;
+const SEED = HUB.items || [];
+const APOLLO_GLB = HUB.apollo || null; // ArrayBuffer
+const SHIP_GLB = HUB.ship || null;     // ArrayBuffer
+const ROTOR_SPIN = Math.PI / 3;
+
+/* ---------- constants ---------- */
+const KINDS = [
+  {k:'Item', l:'Item', c:'#b48cff'}, {k:'Active', l:'Active', c:'#5b8cff'}, {k:'Consumable', l:'Consumable', c:'#2ec4b6'},
+  {k:'Battery', l:'Battery', c:'#7ee07e'}, {k:'ShotType', l:'Shot type', c:'#ff5d73'}, {k:'StatLevelUp', l:'Stat level-up', c:'#f5c542'},
+  {k:'ItemLevelUp', l:'Item level-up', c:'#ff9a3c'}];
+const KIND = Object.fromEntries(KINDS.map(k => [k.k, k]));
+const POOLS = [['LevelUp','Level-up'],['Planet','Planet'],['WarpGate','Warp gate'],['WarpRings','Warp rings'],['Boss','Boss'],['Shop','Shop'],['Placed','Placed'],['Start','Start']];
+const POOL_L = Object.fromEntries(POOLS);
+const STATUSES = [['Idea','Idea'],['Port','Port'],['InGame','In game'],['Keep','Keep'],['Cut','Cut']];
+const STATUS_L = Object.fromEntries(STATUSES);
+const SLOTS = ['None','Nose','Wings','Rear','Top','Gun'];
+const MARKS = ['None','Ring','Outline','Sparks'];
+const SHAPES = ['','prongs','coil','lens','canisters','vents','fins','plates','ring','nozzles','drones','orb','sinks','dish','chip','emitter','barrels','gun','lance','bubble','box'];
+const MODS = ['Flat','PercentAdd','PercentMult'];
+const STORE = 'hamster.itemForge.v1', PRESETS = 'hamster.itemForge.presets';
+const STATS = (CATALOG && CATALOG.stats) || [];
+const STAT = Object.fromEntries(STATS.map(s => [s.id, s]));
+const SHOTS = (CATALOG && CATALOG.shotTypes) || [];
+const LOOK = Object.fromEntries(((CATALOG && CATALOG.boltLook) || []).map(f => [f.name, f.value]));
+
+/* ---------- helpers ---------- */
+const $ = s => document.querySelector(s);
+const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const clone = o => JSON.parse(JSON.stringify(o));
+const kebab = s => String(s || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'item';
+const statName = id => (STAT[id] && STAT[id].name) || id;
+const round = (v, d = 2) => +(+v).toFixed(d);
+function toast(t){ const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
+function blankItem(kind){
+  return { id:'', name:'', kind, effect:'', perLevel:'', pools:[], tier: kind === 'StatLevelUp' || kind === 'ItemLevelUp' ? '' : 'Standard', charge: kind === 'Active' ? 2 : 0,
+    stats:[], levelStats:[], tags:[], visual:{ slot:'None', shape:'', color:'#e8e2d0', boltMark:'None', look:'' }, behaviourId:'', status:'Idea', notes:'', asset:'' };
+}
+function normalize(it){
+  const b = blankItem(it.kind || 'Item');
+  const o = Object.assign(b, it);
+  o.visual = Object.assign(blankItem('Item').visual, it.visual || {});
+  for (const k of ['pools','tags','stats','levelStats']) if (!Array.isArray(o[k])) o[k] = [];
+  return o;
+}
+
+/* ---------- group 1: data and maths ---------- */
+let items = [], bench = { shot:'SO_Shot_Narrow', entries:[] }, sel = null, mode = 'item';
+let undoStack = [], redoStack = [], lastField = null, lastFieldAt = 0, saveTimer = null;
+
+const UI_STORE = 'hamster.hub.forge.ui';
+function load(){
+  let ui = null;
+  try { ui = JSON.parse(localStorage.getItem(UI_STORE) || 'null'); } catch(e){}
+  items = clone(SEED).map(normalize);
+  if (ui && ui.bench) bench = Object.assign(bench, ui.bench);
+  sel = (ui && ui.sel && items.some(i => i.id === ui.sel)) ? ui.sel : (items[0] && items[0].id);
+}
+/** Sends the items to the hub (which tracks changes and saves drafts); keeps the bench and selection in this browser. */
+function save(){
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    try { localStorage.setItem(UI_STORE, JSON.stringify({ bench, sel })); } catch(e){}
+    parent.postMessage({ type:'forge:changed', data:{ version:1, items:items.map(exportItem) } }, '*');
+  }, 250);
+}
+/** Records an undo step (edits to one field within 1.2 s share a step), applies fn, saves and re-renders. */
+function commit(fn, field){
+  const now = Date.now();
+  if (!(field && field === lastField && now - lastFieldAt < 1200)) { undoStack.push(JSON.stringify(items)); if (undoStack.length > 50) undoStack.shift(); redoStack = []; }
+  lastField = field || null; lastFieldAt = now;
+  fn();
+  save();
+  render(field ? 'soft' : 'all');
+}
+function undo(){ if (!undoStack.length) return; redoStack.push(JSON.stringify(items)); items = JSON.parse(undoStack.pop()); lastField = null; fixSel(); save(); render('all'); }
+function redo(){ if (!redoStack.length) return; undoStack.push(JSON.stringify(items)); items = JSON.parse(redoStack.pop()); lastField = null; fixSel(); save(); render('all'); }
+function fixSel(){ if (!items.some(i => i.id === sel)) sel = items[0] && items[0].id; }
+function uniqueId(name, except){
+  const base = kebab(name); let id = base, k = 2;
+  while (items.some(i => i.id === id && i !== except)) id = base + '-' + k++;
+  return id;
+}
+function addItem(kind){
+  const it = blankItem(kind);
+  it.name = 'New ' + KIND[kind].l.toLowerCase();
+  it.id = uniqueId(it.name);
+  commit(() => { const at = items.findIndex(i => i.id === sel); items.splice(at < 0 ? items.length : at + 1, 0, it); sel = it.id; });
+}
+function duplicate(id){
+  const src = items.find(i => i.id === id); if (!src) return;
+  const it = clone(src); it.name = src.name + ' copy'; it.id = uniqueId(it.name); it.asset = '';
+  commit(() => { items.splice(items.indexOf(src) + 1, 0, it); sel = it.id; });
+}
+function removeItem(id){
+  commit(() => { items = items.filter(i => i.id !== id); bench.entries = bench.entries.filter(e => e.id !== id); fixSel(); });
+  toast('Deleted. Undo brings it back.');
+}
+function validate(it){
+  const w = [];
+  if (!it.name.trim()) w.push('No name');
+  if (items.filter(i => i.id === it.id).length > 1) w.push('Duplicate id ' + it.id);
+  for (const s of it.stats.concat(it.levelStats)) if (!STAT[s.stat]) w.push('Unknown stat "' + s.stat + '"');
+  if (it.kind === 'Active' && !(it.charge >= 1)) w.push('An active needs a charge of 1 or more');
+  if (it.kind !== 'Active' && it.charge > 0) w.push('Charge only counts on actives');
+  if (it.kind === 'StatLevelUp' && !it.stats.length) w.push('A stat level-up has no stats');
+  if (it.kind === 'Item' && it.visual.slot === 'None' && it.visual.boltMark === 'None') w.push('No ship part or bolt mark: it has no look');
+  if (['Item','Active','Consumable','Battery'].includes(it.kind) && !it.pools.length) w.push('In no pool: it can never be found');
+  return w;
+}
+function exportItem(it){
+  const s = r => ({ stat:r.stat, kind:r.kind, value:+r.value });
+  return { id:it.id, name:it.name, kind:it.kind, effect:it.effect, perLevel:it.perLevel, pools:it.pools.slice(), tier:it.tier, charge:it.charge | 0,
+    stats:it.stats.map(s), levelStats:it.levelStats.map(s), tags:it.tags.slice(),
+    visual:{ slot:it.visual.slot, shape:it.visual.shape, color:it.visual.color, boltMark:it.visual.boltMark, look:it.visual.look || '' },
+    behaviourId:it.behaviourId, status:it.status, notes:it.notes, asset:it.asset || '' };
+}
+/** StatEffect.ValueAt: Flat and PercentAdd scale with the count, PercentMult compounds. */
+const valueAt = (r, n) => n <= 0 ? 0 : r.kind === 'PercentMult' ? Math.pow(1 + +r.value, n) - 1 : +r.value * n;
+/** Core StatBlock formula over a list of [item, count]: (base + flat) × (1 + add) × Π(1 + mult), clamped to the stat's minimum. */
+function statTotals(entries){
+  const acc = {};
+  for (const s of STATS) acc[s.id] = { flat:0, add:0, mult:1 };
+  const apply = (r, n) => { const a = acc[r.stat]; if (!a) return; const v = valueAt(r, n);
+    if (r.kind === 'Flat') a.flat += v; else if (r.kind === 'PercentAdd') a.add += v; else a.mult *= 1 + v; };
+  for (const [it, n] of entries){
+    if (it.kind === 'StatLevelUp') it.stats.forEach(r => apply(r, n));
+    else { it.stats.forEach(r => apply(r, 1)); if (n > 1) it.levelStats.forEach(r => apply(r, n - 1)); }
+  }
+  const out = {};
+  for (const s of STATS){
+    const a = acc[s.id];
+    let v = Math.max(s.min, (s.baseValue + a.flat) * (1 + a.add) * a.mult);
+    if (s.whole) v = Math.round(v);
+    out[s.id] = { base:s.baseValue, total:v };
+  }
+  return out;
+}
+/** BoltLookSO.Grow: linear below the reference, easing toward the ceiling above it. */
+function grow(extra, perUnit, ceiling){
+  const minScale = LOOK.minScale || 0.6;
+  if (extra <= 0) return Math.max(minScale, 1 + extra * perUnit);
+  const room = ceiling - 1; if (room <= 0) return 1;
+  return 1 + room * (1 - Math.exp(-extra * perUnit / room));
+}
+/** Bolt quad size in world units for a shot type at a damage and speed (BoltLookSO + BoltVisual). */
+function boltSize(shot, damage, speed){
+  const w0 = (LOOK.baseWidth || 0.35) * grow(damage / (LOOK.referenceDamage || 1) - 1, LOOK.sizePerDamage || 0.35, LOOK.maxSize || 2.5);
+  const l0 = (LOOK.baseLength || 1) * grow(speed / (LOOK.referenceSpeed || 15) - 1, LOOK.stretchPerSpeed || 0.6, LOOK.maxStretch || 3);
+  const w = w0 * (shot.widthScale || 1);
+  const l = Math.max(w, w + (l0 * (shot.lengthScale || 1) - w) * (shot.stretchResponse == null ? 1 : shot.stretchResponse));
+  return { w, l };
+}
+/** Tags that two or more bench entries share, with who shares them. */
+function sharedTags(list){
+  const by = {};
+  for (const it of list) for (const t of new Set(it.tags)) (by[t] = by[t] || []).push(it.name);
+  return Object.entries(by).filter(([, n]) => n.length > 1).sort((a, b) => b[1].length - a[1].length);
+}
+function describeMod(r){
+  const v = +r.value, n = statName(r.stat);
+  if (r.kind === 'Flat') return (v >= 0 ? '+' : '') + round(v, 3) + ' ' + n;
+  if (r.kind === 'PercentAdd') return (v >= 0 ? '+' : '') + round(v * 100, 1) + '% ' + n;
+  return '×' + round(1 + v, 3) + ' ' + n + ' per stack (compounds)';
+}
+
+/* ---------- group 2: list and editor ---------- */
+const filters = { q:'', kind:new Set(), pool:new Set(), status:new Set(), tier:'', tag:'' };
+function visibleItems(){
+  const q = filters.q.toLowerCase();
+  return items.filter(it =>
+    (!filters.kind.size || filters.kind.has(it.kind)) &&
+    (!filters.pool.size || it.pools.some(p => filters.pool.has(p))) &&
+    (!filters.status.size || filters.status.has(it.status)) &&
+    (!filters.tier || it.tier === filters.tier) &&
+    (!filters.tag || it.tags.includes(filters.tag)) &&
+    (!q || [it.name, it.effect, it.notes, it.perLevel, it.tags.join(' ')].join(' ').toLowerCase().includes(q)));
+}
+function renderFilters(){
+  const chip = (set, k, l) => '<button class="chip' + (set.has(k) ? ' on' : '') + '" data-k="' + esc(k) + '">' + esc(l) + '</button>';
+  $('#fKind').innerHTML = KINDS.map(k => chip(filters.kind, k.k, k.l)).join('');
+  $('#fPool').innerHTML = POOLS.map(([k, l]) => chip(filters.pool, k, l)).join('');
+  $('#fStatus').innerHTML = STATUSES.map(([k, l]) => chip(filters.status, k, l)).join('');
+  const tags = [...new Set(items.flatMap(i => i.tags))].sort();
+  $('#fTag').innerHTML = '<option value="">Any tag</option>' + tags.map(t => '<option' + (t === filters.tag ? ' selected' : '') + '>' + esc(t) + '</option>').join('');
+}
+function renderList(){
+  const vis = visibleItems();
+  let html = '', group = '';
+  for (const kd of KINDS){
+    const rows = vis.filter(i => i.kind === kd.k); if (!rows.length) continue;
+    html += '<div class="grp">' + esc(kd.l) + ' · ' + rows.length + '</div>';
+    for (const it of rows){
+      const w = validate(it);
+      html += '<div class="row' + (it.id === sel ? ' sel' : '') + '" data-id="' + esc(it.id) + '" draggable="true">' +
+        '<span class="dot" style="background:' + kd.c + '"></span>' +
+        '<div><div class="nm">' + esc(it.name || '(no name)') + (w.length ? ' <span class="warn" title="' + esc(w.join('\n')) + '">⚠</span>' : '') + '</div>' +
+        '<div class="sub">' + esc([it.pools.map(p => POOL_L[p] || p).join(', '), it.tier, STATUS_L[it.status] || it.status].filter(Boolean).join(' · ')) + '</div></div>' +
+        (it.kind === 'ItemLevelUp' ? '' : '<button class="mini add" data-bench="' + esc(it.id) + '" title="Add to bench">+</button>') + '</div>';
+    }
+  }
+  $('#rows').innerHTML = html || '<p class="note" style="padding:12px">Nothing matches the filters.</p>';
+  $('#count').textContent = items.length + ' rows · ' + vis.length + ' shown';
+  const s = $('#rows .row.sel'); if (s) s.scrollIntoView({ block:'nearest' });
+}
+function field(label, inner, cls){ return '<div class="f' + (cls ? ' ' + cls : '') + '"><label>' + esc(label) + '</label>' + inner + '</div>'; }
+function opt(list, cur){ return list.map(o => { const [v, l] = Array.isArray(o) ? o : [o, o]; return '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(l || '(none)') + '</option>'; }).join(''); }
+function statRows(list, key){
+  return list.map((r, i) => '<div class="srow">' +
+    '<select data-s="' + key + '" data-i="' + i + '" data-p="stat">' + opt(STATS.map(s => [s.id, s.name]).concat(STAT[r.stat] ? [] : [[r.stat, r.stat + ' (unknown)']]), r.stat) + '</select>' +
+    '<select data-s="' + key + '" data-i="' + i + '" data-p="kind">' + opt(MODS, r.kind) + '</select>' +
+    '<input type="number" step="0.01" data-s="' + key + '" data-i="' + i + '" data-p="value" value="' + esc(r.value) + '">' +
+    '<button class="mini" data-sdel="' + key + '" data-i="' + i + '" title="Remove">×</button>' +
+    '<div class="say">' + esc(describeMod(r)) + '</div></div>').join('') +
+    '<button class="mini" data-sadd="' + key + '">+ stat</button>';
+}
+function renderEditor(){
+  const it = items.find(i => i.id === sel);
+  const ed = $('#editor');
+  if (!it){ ed.innerHTML = '<p class="note">Pick a row, or make a new one.</p>'; return; }
+  const kd = KIND[it.kind], w = validate(it);
+  let h = '<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><span class="pill" style="color:' + kd.c + '">' + esc(kd.l) + '</span><span class="sp" style="flex:1"></span>' +
+    (it.kind === 'ItemLevelUp' ? '' : '<button class="mini" data-bench="' + esc(it.id) + '">+ Bench</button>') +
+    '<button class="mini" id="dupBtn">Duplicate</button><button class="mini" id="delBtn">Delete</button></div>';
+  if (w.length) h += '<div class="warnbox">' + w.map(esc).join('<br>') + '</div>';
+  h += field('Name', '<input type="text" data-f="name" value="' + esc(it.name) + '">');
+  h += '<div class="idline">id <code>' + esc(it.id) + '</code><button class="mini" id="copyId">Copy</button><span>· stays the same when renamed</span></div>';
+  h += '<div class="two" style="margin-top:8px">' + field('Kind', '<select data-f="kind">' + opt(KINDS.map(k => [k.k, k.l]), it.kind) + '</select>') +
+    field('Status', '<select data-f="status">' + opt(STATUSES, it.status) + '</select>') + '</div>';
+  h += field('Effect', '<textarea data-f="effect">' + esc(it.effect) + '</textarea>');
+  if (it.kind === 'ItemLevelUp'){
+    h += field('Per item level', '<input type="text" data-f="perLevel" value="' + esc(it.perLevel) + '">');
+    h += '<p class="note">A concept row: an item level-up raises one owned item by a level, using that item\'s own "Per item level". It is not imported into Unity.</p>';
+    h += field('Notes', '<textarea data-f="notes">' + esc(it.notes) + '</textarea>');
+    ed.innerHTML = h; return;
+  }
+  if (it.kind !== 'StatLevelUp') h += field('Per item level', '<input type="text" data-f="perLevel" value="' + esc(it.perLevel) + '">');
+  h += '<h3>Pools</h3><div class="chips">' + POOLS.map(([k, l]) => '<button class="chip' + (it.pools.includes(k) ? ' on' : '') + '" data-pool="' + k + '">' + l + '</button>').join('') + '</div>';
+  h += '<div class="two" style="margin-top:8px">' + field('Tier', '<select data-f="tier">' + opt([['', '—'], 'Standard', 'Rare'], it.tier) + '</select>') +
+    (it.kind === 'Active' ? field('Charge (wave clears)', '<input type="number" min="1" max="12" step="1" data-f="charge" value="' + esc(it.charge) + '">') : '<div></div>') + '</div>';
+  if (it.kind === 'ShotType'){
+    const sh = SHOTS.find(s => s.id === it.asset);
+    h += '<h3>From the game (edit in Unity)</h3>' + (sh ? '<div class="ro">' +
+      [['Asset', sh.id], ['Pattern', sh.pattern], ['Bolts', sh.count + (sh.spread ? ' over ' + sh.spread + '°' : '')], ['Damage ×', sh.damageMult], ['Fire rate ×', sh.fireRateMult],
+       ['Speed ×', sh.speedMult], ['Lifetime', sh.lifetime + ' s'], ['Pierce', sh.pierce], ['Seek radius', sh.seekRadius], ['Bolt material', sh.material || '—']]
+      .map(([a, b]) => '<span>' + esc(a) + '</span><b>' + esc(b) + '</b>').join('') + '</div>' : '<p class="note">No shot type asset ' + esc(it.asset) + ' in the catalog.</p>');
+  } else {
+    if (it.kind === 'StatLevelUp') h += '<p class="note">' + (it.asset ? 'Linked to <code>' + esc(it.asset) + '</code>. ' : 'A new card: the importer creates it but does not add it to the level-up pool. ') + 'Values count once per stack.</p>';
+    h += '<h3>' + (it.kind === 'StatLevelUp' ? 'Stats per stack' : 'Stats while owned') + '</h3>' + statRows(it.stats, 'stats');
+    if (it.kind !== 'StatLevelUp') h += '<h3>Stats per item level</h3>' + statRows(it.levelStats, 'levelStats');
+  }
+  h += '<h3>Synergy tags</h3><div class="chips" id="tagChips">' + it.tags.map((t, i) => '<button class="chip on" data-tdel="' + i + '" title="Remove">' + esc(t) + ' ×</button>').join('') + '</div>' +
+    '<input type="text" id="tagIn" list="tagList" placeholder="Add a tag and press Enter" style="margin-top:6px"><datalist id="tagList">' +
+    [...new Set(items.flatMap(i => i.tags))].sort().map(t => '<option value="' + esc(t) + '">').join('') + '</datalist>';
+  if (it.kind !== 'ShotType' && it.kind !== 'StatLevelUp'){
+    h += '<h3>Look</h3><div class="two">' + field('Ship slot', '<select data-v="slot">' + opt(SLOTS, it.visual.slot) + '</select>') +
+      field('Stand-in shape', '<select data-v="shape">' + opt(SHAPES.map(s => [s, s || '(auto)']), it.visual.shape) + '</select>') + '</div>' +
+      '<div class="two">' + field('Bolt mark', '<select data-v="boltMark">' + opt(MARKS, it.visual.boltMark) + '</select>') +
+      field('Part colour', '<input type="color" data-v="color" value="' + esc(it.visual.color) + '">') + '</div>' +
+      field('Art direction', '<input type="text" data-v="look" value="' + esc(it.visual.look) + '" placeholder="What the real part should look like">');
+    h += field('Behaviour id (code hook)', '<input type="text" data-f="behaviourId" value="' + esc(it.behaviourId) + '" placeholder="empty until its code exists">');
+  }
+  h += field('Notes', '<textarea data-f="notes">' + esc(it.notes) + '</textarea>');
+  ed.innerHTML = h;
+}
+function setField(it, f, v){
+  if (f === 'charge') v = Math.max(0, parseInt(v, 10) || 0);
+  if (f === 'kind'){ it.kind = v; if (v !== 'Active') it.charge = 0; else if (!it.charge) it.charge = 2; return; }
+  it[f] = v;
+}
+
+/* ---------- group 3: 3D viewer ---------- */
+const V = { ok:false };
+// The ship's item anchors (P_PlayerShip_Visual Model/Anchor_*); Nose, Wings and Gun come in left/right pairs.
+const SLOT_POS = { Nose:[0.19,0.03,0.2], Wings:[0.29,0,0], Rear:[0,0,-0.292], Top:[0,0.06,-0.292], Gun:[0.19,-0.12,0.15] };
+const PAIRED = { Nose:true, Wings:true, Gun:true };
+function initViewer(){
+  if (!window.THREE || !window.THREE.GLTFLoader){ $('#noGl').style.display = 'grid'; return; }
+  const T = THREE, host = $('#view');
+  let renderer;
+  try { renderer = new T.WebGLRenderer({ antialias:true }); } catch(e){ $('#noGl').style.display = 'grid'; return; }
+  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  host.insertBefore(renderer.domElement, host.firstChild);
+  const scene = new T.Scene(); scene.background = new T.Color(0x0e0b1a); scene.fog = new T.Fog(0x0e0b1a, 14, 60);
+  const cam = new T.PerspectiveCamera(42, 1, 0.02, 200);
+  const controls = T.OrbitControls ? new T.OrbitControls(cam, renderer.domElement) : null;
+  if (controls){ controls.enableDamping = true; controls.minDistance = 0.6; controls.maxDistance = 14; }
+  scene.add(new T.HemisphereLight(0xb8c8ff, 0x2a1c3a, 0.75));
+  const key = new T.DirectionalLight(0xffe2b8, 1.25); key.position.set(2, 3, 2); scene.add(key);
+  const rim = new T.DirectionalLight(0x4fd6ff, 0.9); rim.position.set(-2, 1, 4); scene.add(rim);
+  // stars streaming toward the player, as in the tube
+  const sg = new T.BufferGeometry(), sp = new Float32Array(600 * 3);
+  for (let i = 0; i < 600; i++){ const a = Math.random() * Math.PI * 2, r = 3 + Math.random() * 9; sp[i*3] = Math.cos(a) * r; sp[i*3+1] = Math.sin(a) * r; sp[i*3+2] = Math.random() * 80 - 10; }
+  sg.setAttribute('position', new T.BufferAttribute(sp, 3));
+  const stars = new T.Points(sg, new T.PointsMaterial({ color:0xcfc6ff, size:0.05, transparent:true, opacity:0.8 }));
+  scene.add(stars);
+
+  const player = new T.Group(); scene.add(player);
+  const parts = new T.Group(); player.add(parts);
+  let mixer = null, actions = {}, rotor = null;
+  // The player ship (P_PlayerShip_Visual): gold hull, spinning glass rotor round Apollo, flame bell at the rear.
+  try {
+    new T.GLTFLoader().parse(SHIP_GLB.slice(0), '', g => {
+      const ship = g.scene;
+      ship.traverse(o => {
+        if (!o.isMesh) return;
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        const swapped = mats.map(m => m && /Glass/i.test(m.name)
+          ? new T.MeshPhongMaterial({ color:0x9fd8ff, transparent:true, opacity:0.22, shininess:110, specular:0xffffff, depthWrite:false, side:T.DoubleSide })
+          : m);
+        o.material = Array.isArray(o.material) ? swapped : swapped[0];
+
+      });
+      rotor = ship.getObjectByName('Rotor'); // a group when it has several materials
+      player.add(ship);
+    }, e => console.warn('Ship did not load', e));
+  } catch(e){ console.warn(e); }
+  try {
+    new T.GLTFLoader().parse(APOLLO_GLB.slice(0), '', g => {
+      const apollo = g.scene; apollo.scale.setScalar(0.4); apollo.position.y = -0.2; apollo.rotation.y = APOLLO_YAW;
+      player.add(apollo);
+      mixer = new T.AnimationMixer(apollo);
+      for (const c of g.animations) actions[c.name.replace(/^.*\|/, '')] = mixer.clipAction(c);
+      playAnim($('#anim').value);
+    }, e => console.warn('Apollo did not load', e));
+  } catch(e){ console.warn(e); }
+  function playAnim(n){ for (const a of Object.values(actions)) a.stop(); if (actions[n]) actions[n].play(); }
+
+  // bolts: camera-facing quads with the SG_Weapons_Bolt function ported to GLSL
+  const boltVS = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
+  const boltFS = [
+    'varying vec2 vUv; uniform vec3 uScale; uniform float uTime; uniform vec3 uCore; uniform vec3 uGlow;',
+    'uniform float uCoreWidth, uGlowFalloff, uTailTaper, uSparkAmount, uSparkSpeed, uSparkSize, uRing, uOutline, uSparks, uPopGlow;',
+    'const float BodyFraction = 0.4;',
+    'float body(vec2 p, float radius, float halfSeg, float taper, out float axisD, out float tail){',
+    '  float y = max(abs(p.y) - halfSeg, 0.0);',
+    '  float t = clamp((halfSeg - p.y) / (2.0 * halfSeg + radius), 0.0, 1.0);',
+    '  float wf = max(mix(1.0, 1.0 - smoothstep(0.0, 1.0, t), taper), 0.05);',
+    '  tail = t * taper; vec2 q = vec2(p.x / wf, y); axisD = length(q); return axisD - radius; }',
+    'void main(){',
+    '  float width = max(uScale.x, 1e-4); float len = max(uScale.y, width);',
+    '  vec2 p = (vUv - 0.5) * vec2(width, len);',
+    '  float margin = width * 0.5 * (1.0 - BodyFraction); float radius = width * 0.5 * BodyFraction;',
+    '  float halfSeg = max(len * 0.5 - margin - radius, 0.0);',
+    '  float axisD, tail; float d = body(p, radius, halfSeg, uTailTaper, axisD, tail);',
+    '  float core = (1.0 - smoothstep(radius * uCoreWidth * 0.5, radius * uCoreWidth * 1.2, axisD)) * (1.0 - tail);',
+    '  float edge = radius * 0.12; float bod = (1.0 - smoothstep(-edge, edge, d)) * (1.0 - tail * 0.5);',
+    '  float glow = pow(clamp(1.0 - max(d, 0.0) / margin, 0.0, 1.0), uGlowFalloff);',
+    '  vec3 col = uGlow * (bod * 0.6 + glow * 0.5) + uCore * core;',
+    '  vec2 head = vec2(0.0, halfSeg);',
+    '  if (uSparkAmount > 0.0){ float a = uTime * uSparkSpeed; vec2 at = head + vec2(cos(a) * radius * 1.05, sin(a) * radius * 0.6);',
+    '    float s = clamp(1.0 - length(p - at) / max(uSparkSize * width * 0.5, 1e-4), 0.0, 1.0); col += uCore * (s * s * uSparkAmount * 2.0); }',
+    '  if (uRing > 0.0){ float r = abs(length(p - head) - radius * 1.15); col += uGlow * (uRing * (1.0 - smoothstep(0.0, radius * 0.18, r))); }',
+    '  if (uOutline > 0.0){ float l = abs(d - margin * 0.35); col += uCore * (uOutline * 0.5 * (1.0 - smoothstep(0.0, margin * 0.08, l))); }',
+    '  if (uSparks > 0.0){ float cell = floor(p.y / (radius * 1.5)); float h = fract(sin(cell * 91.7) * 43758.5453);',
+    '    vec2 fl = vec2((h - 0.5) * width * 0.6, (cell + 0.5) * radius * 1.5);',
+    '    float on = step(0.5, fract(h * 7.3 + uTime * 3.0)) * step(p.y, head.y);',
+    '    float f = clamp(1.0 - length(p - fl) / (radius * 0.35), 0.0, 1.0); col += uCore * (uSparks * on * f * f); }',
+    '  col *= 1.0 + uPopGlow * clamp(uScale.z, 0.0, 1.0);',
+    '  gl_FragColor = vec4(col, 1.0); }'].join('\n');
+  const quad = new T.PlaneGeometry(1, 1);
+  const pool = [], live = [];
+  function boltMesh(){
+    const m = pool.pop() || new T.Mesh(quad, new T.ShaderMaterial({ vertexShader:boltVS, fragmentShader:boltFS, transparent:true, depthWrite:false, blending:T.AdditiveBlending, side:T.DoubleSide,
+      uniforms:{ uScale:{value:new T.Vector3(1,1,0)}, uTime:{value:0}, uCore:{value:new T.Color()}, uGlow:{value:new T.Color()}, uCoreWidth:{value:0.3}, uGlowFalloff:{value:2.5},
+        uTailTaper:{value:0}, uSparkAmount:{value:0}, uSparkSpeed:{value:9}, uSparkSize:{value:0.3}, uRing:{value:0}, uOutline:{value:0}, uSparks:{value:0}, uPopGlow:{value:1} } }));
+    m.visible = true; scene.add(m); return m;
+  }
+  const beamMat = new T.MeshBasicMaterial({ color:0xffd24a, transparent:true, opacity:0.9, blending:T.AdditiveBlending, depthWrite:false });
+  const beam = new T.Mesh(new T.CylinderGeometry(1, 1, 1, 12, 1, true), beamMat); beam.visible = false; scene.add(beam);
+
+  function resize(){ const w = host.clientWidth, h = host.clientHeight; renderer.setSize(w, h, false); cam.aspect = w / Math.max(1, h); cam.updateProjectionMatrix(); }
+  const ro = new ResizeObserver(resize); ro.observe(host); resize();
+  function camGame(){ cam.position.set(0, 0.75, -2.6); if (controls){ controls.target.set(0, 0.1, 3); controls.update(); } else cam.lookAt(0, 0.1, 3); }
+  function camOrbit(){ cam.position.set(1.15, 0.55, 1.25); if (controls){ controls.target.set(0, 0, 0); controls.update(); } else cam.lookAt(0, 0, 0); }
+  camOrbit();
+
+  Object.assign(V, { ok:true, T, scene, cam, controls, renderer, player, parts, stars, live, pool, boltMesh, beam, beamMat, playAnim, camGame, camOrbit, fireAt:0, time:0, firing:true, look:null });
+  const clock = new T.Clock();
+  (function frame(){
+    requestAnimationFrame(frame);
+    const dt = Math.min(clock.getDelta(), 0.05); V.time += dt;
+    if (mixer) mixer.update(dt);
+    if (rotor) rotor.rotation.x += dt * ROTOR_SPIN; // ShipRotor idle spin (60 deg/s)
+    const pos = stars.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i++){ let z = pos.getZ(i) - dt * 14; if (z < -10) z += 90; pos.setZ(i, z); }
+    pos.needsUpdate = true;
+    stepBolts(dt);
+    if (controls) controls.update();
+    renderer.render(scene, cam);
+  })();
+}
+const APOLLO_YAW = 0;
+/** Builds a stand-in part for a visual, tinted with its colour. */
+function buildPart(T, v, flip){
+  const mat = new T.MeshStandardMaterial({ color:v.color || '#e8e2d0', roughness:0.45, metalness:0.35, emissive:new T.Color(v.color || '#e8e2d0').multiplyScalar(0.12) });
+  const g = new T.Group(), add = (geo, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => { const m = new T.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); g.add(m); return m; };
+  const s = v.shape || '';
+  switch (s){
+    case 'prongs': add(new T.ConeGeometry(0.025, 0.14, 10), -0.04, 0, 0.05, Math.PI/2); add(new T.ConeGeometry(0.025, 0.14, 10), 0.04, 0, 0.05, Math.PI/2); break;
+    case 'coil': add(new T.TorusKnotGeometry(0.05, 0.012, 64, 8, 2, 5), 0, 0, 0.02); break;
+    case 'lens': add(new T.CylinderGeometry(0.06, 0.06, 0.02, 24), 0, 0, 0.02, Math.PI/2); break;
+    case 'canisters': for (const y of [-0.03, 0.03]) add(new T.CylinderGeometry(0.025, 0.025, 0.1, 12), 0.03, y, 0, 0, 0, Math.PI/2); break;
+    case 'vents': for (const z of [-0.04, 0, 0.04]) add(new T.BoxGeometry(0.08, 0.012, 0.025), 0.03, 0, z); break;
+    case 'fins': add(new T.BoxGeometry(0.01, 0.09, 0.1), -0.05, 0.02, -0.02, 0.3); add(new T.BoxGeometry(0.01, 0.09, 0.1), 0.05, 0.02, -0.02, 0.3); break;
+    case 'plates': add(new T.SphereGeometry(0.11, 16, 8, 0, Math.PI, 0, Math.PI / 2.4), 0, 0, -0.06, -Math.PI/2); break;
+    case 'ring': add(new T.TorusGeometry(0.07, 0.008, 8, 40), 0, 0.03, 0, Math.PI/2); add(new T.CylinderGeometry(0.006, 0.006, 0.06, 6), 0, 0, 0); break;
+    case 'nozzles': for (const x of [-0.04, 0.04]) add(new T.CylinderGeometry(0.02, 0.03, 0.07, 12), x, 0, 0, Math.PI/2); break;
+    case 'drones': for (const x of [-0.12, 0.12]) add(new T.OctahedronGeometry(0.035), x, 0.06, 0); break;
+    case 'orb': add(new T.SphereGeometry(0.05, 20, 14), 0, 0, -0.02); break;
+    case 'sinks': for (const x of [-0.04, 0, 0.04]) add(new T.BoxGeometry(0.012, 0.07, 0.07), x, 0, -0.02); break;
+    case 'dish': add(new T.SphereGeometry(0.06, 20, 8, 0, Math.PI * 2, 0, Math.PI / 4), 0, 0.03, 0, Math.PI); add(new T.CylinderGeometry(0.006, 0.006, 0.05, 6), 0, 0, 0); break;
+    case 'chip': add(new T.BoxGeometry(0.07, 0.015, 0.07), 0, 0.01, 0); break;
+    case 'emitter': add(new T.CylinderGeometry(0.015, 0.035, 0.06, 12), 0, 0.02, 0); add(new T.SphereGeometry(0.018, 12, 8), 0, 0.06, 0); break;
+    case 'barrels': for (const x of [-0.025, 0.025]) add(new T.CylinderGeometry(0.012, 0.012, 0.12, 10), x, 0, 0.05, Math.PI/2); break;
+    case 'gun': add(new T.BoxGeometry(0.04, 0.04, 0.08), 0, 0, 0); add(new T.CylinderGeometry(0.012, 0.012, 0.1, 10), 0, 0, 0.07, Math.PI/2); break;
+    case 'lance': add(new T.ConeGeometry(0.05, 0.4, 16), 0, 0, 0.2, Math.PI/2); break;
+    case 'bubble': { const b = add(new T.SphereGeometry(0.42, 32, 20)); b.material = new T.MeshPhongMaterial({ color:v.color, transparent:true, opacity:0.18, depthWrite:false, shininess:80 }); break; }
+    default: add(new T.BoxGeometry(0.07, 0.05, 0.07));
+  }
+  if (flip) g.scale.x = -1;
+  return g;
+}
+/** Puts the parts of a list of visuals on the ship's anchors; items that share a slot stack outward. */
+function showParts(list){
+  if (!V.ok) return;
+  const T = V.T;
+  while (V.parts.children.length){ const p = V.parts.children[0]; p.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); V.parts.remove(p); }
+  const used = {};
+  for (const v of list){
+    if (!v || v.slot === 'None' || !SLOT_POS[v.slot]) continue;
+    const k = used[v.slot] = (used[v.slot] || 0) + 1;
+    const out = 1 + (k - 1) * 0.35;
+    const place = (x, flip) => {
+      const p = buildPart(T, v, flip), [px, py, pz] = SLOT_POS[v.slot];
+      p.position.set(px * out * x, py * out, pz * out);
+      p.lookAt(p.position.clone().multiplyScalar(2));
+      if (v.slot === 'Top') p.rotation.set(0, 0, 0);
+      if (v.slot === 'Nose' || v.slot === 'Gun') p.rotation.set(0, 0, 0);
+      if (v.slot === 'Rear') p.rotation.set(0, Math.PI, 0);
+      if (v.slot === 'Wings') p.rotation.set(0, x > 0 ? Math.PI / 2 : -Math.PI / 2, 0);
+      V.parts.add(p);
+    };
+    if (PAIRED[v.slot]){ place(1, false); place(-1, true); } else place(1, false);
+  }
+}
+/** What the viewer fires: shot type, damage, speed, fire rate and marks. */
+function setLook(look){ V.look = look; }
+function stepBolts(dt){
+  const T = V.T, L = V.look;
+  for (let i = V.live.length - 1; i >= 0; i--){
+    const b = V.live[i]; b.age += dt;
+    b.mesh.position.addScaledVector(b.dir, b.speed * dt);
+    if (b.homing){ b.dir.x += Math.sin(b.age * 4 + b.seed) * dt * 0.6; b.dir.normalize(); }
+    const pop = Math.pow(1 - Math.min(1, b.age / (LOOK.popDuration || 0.08)), 2), gs = 1 + ((LOOK.popScale || 1.3) - 1) * pop;
+    const u = b.mesh.material.uniforms; u.uScale.value.set(b.w * gs, b.l * gs, pop); u.uTime.value = V.time;
+    // face the camera, long axis along the flight direction
+    const toCam = V.cam.position.clone().sub(b.mesh.position).normalize();
+    const x = new T.Vector3().crossVectors(b.dir, toCam).normalize(), z = new T.Vector3().crossVectors(x, b.dir).normalize();
+    b.mesh.matrix.makeBasis(x.multiplyScalar(b.w * gs), b.dir.clone().multiplyScalar(b.l * gs), z).setPosition(b.mesh.position);
+    b.mesh.matrixAutoUpdate = false;
+    if (b.age > b.life){ V.scene.remove(b.mesh); V.pool.push(b.mesh); V.live.splice(i, 1); }
+  }
+  if (V.beam.visible){ V.beamLeft -= dt; if (V.beamLeft <= 0) V.beam.visible = false; }
+  if (!L || !V.firing) return;
+  V.fireAt -= dt;
+  if (V.fireAt > 0) return;
+  V.fireAt = 1 / Math.max(0.2, L.rate);
+  const origin = new T.Vector3(0, SLOT_POS.Gun[1], SLOT_POS.Gun[2] + 0.06); // between the two gun anchors
+  if (L.shot.pattern === 'Laser'){
+    const len = Math.min(40, L.shot.range || 40), w = (L.shot.beamWidth || 0.3) * 0.5;
+    V.beam.scale.set(w * 0.35, len, w * 0.35); V.beam.rotation.set(Math.PI / 2, 0, 0); V.beam.position.copy(origin).add(new T.Vector3(0, 0, len / 2));
+    const bc = L.shot.beamColor; if (bc) V.beamMat.color.setRGB(Math.min(1, bc.r / 3), Math.min(1, bc.g / 3), Math.min(1, bc.b / 3));
+    V.beam.visible = true; V.beamLeft = Math.max(0.06, L.shot.beamTime || 0.2); return;
+  }
+  const n = Math.max(1, L.shot.count | 0), spread = (L.shot.spread || 0) * Math.PI / 180;
+  for (let k = 0; k < n && V.live.length < 64; k++){
+    const a = n > 1 ? -spread / 2 + spread * k / (n - 1) : 0;
+    const dir = new T.Vector3(Math.sin(a), 0, Math.cos(a)).normalize();
+    const m = V.boltMesh(); m.position.copy(origin);
+    const u = m.material.uniforms, c = L.colors;
+    u.uCore.value.setRGB(c.core[0], c.core[1], c.core[2]); u.uGlow.value.setRGB(c.glow[0], c.glow[1], c.glow[2]);
+    u.uCoreWidth.value = L.f._CoreWidth ?? 0.3; u.uGlowFalloff.value = L.f._GlowFalloff ?? 2.5; u.uTailTaper.value = L.f._TailTaper ?? 0;
+    u.uSparkAmount.value = L.f._SparkAmount ?? 0; u.uSparkSpeed.value = L.f._SparkOrbitSpeed ?? 9; u.uSparkSize.value = L.f._SparkSize ?? 0.3; u.uPopGlow.value = L.f._PopGlow ?? 1;
+    u.uRing.value = L.marks.Ring ? 1 : 0; u.uOutline.value = L.marks.Outline ? 1 : 0; u.uSparks.value = L.marks.Sparks ? 1 : 0;
+    V.live.push({ mesh:m, dir, speed:L.speed, w:L.size.w, l:L.size.l, age:0, life:Math.min(L.shot.lifetime || 3, 40 / Math.max(1, L.speed)), homing:L.shot.pattern === 'Homing', seed:Math.random() * 6 });
+  }
+}
+
+/* ---------- group 4: bench ---------- */
+function benchEntries(){ return bench.entries.map(e => [items.find(i => i.id === e.id), e.n]).filter(([it]) => it); }
+function addToBench(id){
+  const it = items.find(i => i.id === id); if (!it || it.kind === 'ItemLevelUp') return;
+  if (it.kind === 'ShotType'){ bench.shot = it.asset; }
+  else {
+    const one = it.kind === 'Active' || it.kind === 'Consumable';
+    if (one) bench.entries = bench.entries.filter(e => { const o = items.find(i => i.id === e.id); return !o || o.kind !== it.kind || o.id === it.id; });
+    const e = bench.entries.find(e => e.id === id);
+    if (e && !one) e.n++; else if (!e) bench.entries.push({ id, n:1 });
+  }
+  mode = 'bench'; save(); render('all'); toast(it.name + ' on the bench');
+}
+function shotRecord(id){ return SHOTS.find(s => s.id === id) || SHOTS.find(s => s.pattern === 'Narrow') || SHOTS[0]; }
+/** The fire look for a shot type and a set of entries: totals drive rate, damage, speed and size; marks come from item looks. */
+function lookFor(shotId, entries){
+  const shot = shotRecord(shotId) || { pattern:'Narrow', count:1, floats:[], colors:[] };
+  const tot = statTotals(entries);
+  const get = (id, d) => tot[id] ? tot[id].total : d;
+  const damage = get('FirePower', 1) * (shot.damageMult || 1), speed = get('ShotSpeed', 8) * (shot.speedMult || 1), rate = get('FireRate', 1.5) * (shot.fireRateMult || 1);
+  const f = Object.fromEntries((shot.floats || []).map(x => [x.name, x.value]));
+  const col = n => { const c = (shot.colors || []).find(x => x.name === n); return c ? [c.r, c.g, c.b] : [1, 0.85, 0.4]; };
+  const marks = {}; for (const [it] of entries) if (it.visual && it.visual.boltMark && it.visual.boltMark !== 'None') marks[it.visual.boltMark] = true;
+  return { shot, damage, speed, rate, size:boltSize(shot, damage, speed), f, colors:{ core:col('_CoreColor'), glow:col('_GlowColor') }, marks, totals:tot };
+}
+function renderBench(){
+  $('#benchShot').innerHTML = SHOTS.map(s => '<option value="' + esc(s.id) + '"' + (s.id === bench.shot ? ' selected' : '') + '>' + esc(s.id.replace('SO_Shot_', '')) + '</option>').join('');
+  const ents = benchEntries(), L = lookFor(bench.shot, ents);
+  const list = ents.map(([it, n]) => {
+    const counts = it.kind === 'StatLevelUp' ? '×' + n : it.kind === 'Active' || it.kind === 'Consumable' || it.kind === 'Battery' ? '' : 'L' + n;
+    const step = it.kind === 'Active' || it.kind === 'Consumable' ? '' : '<button class="mini" data-bn="' + esc(it.id) + '" data-d="-1">−</button><span class="n">' + counts + '</span><button class="mini" data-bn="' + esc(it.id) + '" data-d="1">+</button>';
+    return '<div class="ent"><span class="dot" style="width:8px;height:8px;border-radius:50%;background:' + KIND[it.kind].c + '"></span><span class="nm" title="' + esc(it.effect) + '">' + esc(it.name) + '</span>' + step + '<button class="mini" data-bx="' + esc(it.id) + '" title="Remove">×</button></div>';
+  }).join('') || '<p class="note">Add rows with + or drag them here. The shot type is picked above.</p>';
+  const stats = STATS.map(s => { const t = L.totals[s.id]; if (!t || Math.abs(t.total - t.base) < 1e-6) return '';
+    const up = t.total > t.base, pct = Math.min(100, Math.abs(t.total / (t.base || 1)) * 50);
+    return '<div class="stat"><span>' + esc(s.name) + '</span><span><span class="note">' + round(t.base, 3) + ' →</span> <b class="' + (up ? 'up' : 'down') + '">' + round(t.total, 3) + '</b></span><div class="bar"><i style="width:' + pct + '%"></i></div></div>'; }).join('')
+    || '<p class="note">No stat changes yet.</p>';
+  const bolt = '<p class="note">Bolt: ' + round(L.size.w, 3) + ' × ' + round(L.size.l, 3) + ' · ' + round(L.rate, 2) + ' shots/s · damage ' + round(L.damage, 2) + ' · speed ' + round(L.speed, 2) +
+    (Object.keys(L.marks).length ? ' · marks: ' + Object.keys(L.marks).join(', ') : '') + '</p>';
+  const syn = sharedTags(ents.map(([it]) => it)).map(([t, names]) => '<div class="syn"><b>' + esc(t) + '</b>: ' + esc(names.join(', ')) + '</div>').join('') || '<p class="note">No shared tags yet.</p>';
+  const rules = ents.filter(([it]) => it.kind !== 'StatLevelUp').map(([it, n]) => '<div class="rule"><b>' + esc(it.name) + (it.kind === 'Item' ? ' L' + n : '') + '</b>: ' + esc(it.effect) +
+    (n > 1 && it.perLevel ? ' · per level ×' + (n - 1) + ': ' + esc(it.perLevel) : '') + (it.kind === 'Active' ? ' · charge ' + it.charge : '') + '</div>').join('') || '<p class="note">Items, actives and consumables show their rules here.</p>';
+  $('#benchGrid').innerHTML = '<div><h3 style="margin-top:0">On the bench</h3>' + list + '</div><div><h3 style="margin-top:0">Stats</h3>' + stats + bolt + '</div><div><h3 style="margin-top:0">Synergies</h3>' + syn + '<h3>Rules</h3>' + rules + '</div>';
+  let ps = {}; try { ps = JSON.parse(localStorage.getItem(PRESETS) || '{}'); } catch(e){}
+  $('#presetSel').innerHTML = '<option value="">Presets…</option>' + Object.keys(ps).sort().map(k => '<option>' + esc(k) + '</option>').join('');
+}
+function randomBuild(){
+  const pick = a => a[Math.floor(Math.random() * a.length)];
+  const pool = items.filter(i => ['Item','StatLevelUp'].includes(i.kind) && i.status !== 'Cut');
+  bench.shot = pick(SHOTS).id; bench.entries = [];
+  const n = 3 + Math.floor(Math.random() * 4);
+  for (let k = 0; k < n && pool.length; k++){ const it = pick(pool); const e = bench.entries.find(e => e.id === it.id); if (e) e.n++; else bench.entries.push({ id:it.id, n:1 }); }
+  const act = items.filter(i => i.kind === 'Active'); if (act.length) bench.entries.push({ id:pick(act).id, n:1 });
+  mode = 'bench'; save(); render('all');
+}
+
+/* ---------- view sync ---------- */
+function syncView(){
+  if (!V.ok) return;
+  const it = items.find(i => i.id === sel);
+  let parts = [], look, name = '', sub = '';
+  if (mode === 'bench'){
+    const ents = benchEntries();
+    parts = ents.map(([i]) => i.visual);
+    look = lookFor(bench.shot, ents);
+    name = 'Bench'; sub = look.shot.id.replace('SO_Shot_', '') + ' · ' + ents.length + ' on the bench';
+  } else if (it){
+    const ents = it.kind === 'ShotType' || it.kind === 'ItemLevelUp' ? [] : [[it, 1]];
+    parts = it.kind === 'ShotType' ? [] : [it.visual];
+    look = lookFor(it.kind === 'ShotType' ? it.asset : 'SO_Shot_Narrow', ents);
+    name = it.name; sub = KIND[it.kind].l + (it.visual.look ? ' · ' + it.visual.look : '');
+  }
+  showParts(parts); setLook(look);
+  $('#vtName').textContent = name; $('#vtSub').textContent = sub;
+  $('#modeItem').classList.toggle('on', mode === 'item'); $('#modeBench').classList.toggle('on', mode === 'bench');
+}
+function render(how){
+  if (how !== 'soft'){ renderFilters(); renderEditor(); }
+  renderList(); renderBench(); syncView();
+  $('#undoBtn').disabled = !undoStack.length; $('#redoBtn').disabled = !redoStack.length;
+}
+
+/* ---------- events ---------- */
+$('#q').addEventListener('input', e => { filters.q = e.target.value; renderList(); });
+for (const [id, set] of [['#fKind', filters.kind], ['#fPool', filters.pool], ['#fStatus', filters.status]])
+  $(id).addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (!b) return; const k = b.dataset.k; set.has(k) ? set.delete(k) : set.add(k); renderFilters(); renderList(); });
+$('#fTier').addEventListener('change', e => { filters.tier = e.target.value; renderList(); });
+$('#fTag').addEventListener('change', e => { filters.tag = e.target.value; renderList(); });
+$('#rows').addEventListener('click', e => {
+  const add = e.target.closest('[data-bench]'); if (add){ addToBench(add.dataset.bench); return; }
+  const r = e.target.closest('.row'); if (!r) return; sel = r.dataset.id; mode = 'item'; save(); render('all');
+});
+$('#rows').addEventListener('dragstart', e => { const r = e.target.closest('.row'); if (r) e.dataTransfer.setData('text/plain', r.dataset.id); });
+$('#bench').addEventListener('dragover', e => { e.preventDefault(); $('#bench').classList.add('drop'); });
+$('#bench').addEventListener('dragleave', () => $('#bench').classList.remove('drop'));
+$('#bench').addEventListener('drop', e => { e.preventDefault(); $('#bench').classList.remove('drop'); const id = e.dataTransfer.getData('text/plain'); if (id) addToBench(id); });
+document.addEventListener('keydown', e => {
+  const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !typing){ e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y' && !typing){ e.preventDefault(); redo(); return; }
+  if (typing || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return;
+  const vis = visibleItems(); const order = KINDS.flatMap(k => vis.filter(i => i.kind === k.k));
+  const at = order.findIndex(i => i.id === sel); const next = order[Math.max(0, Math.min(order.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1)))];
+  if (next){ e.preventDefault(); sel = next.id; mode = 'item'; save(); render('all'); }
+});
+const ed = $('#editor');
+ed.addEventListener('input', e => {
+  const it = items.find(i => i.id === sel); if (!it) return; const t = e.target;
+  if (t.dataset.f && t.tagName !== 'SELECT') commit(() => setField(it, t.dataset.f, t.value), it.id + t.dataset.f);
+  else if (t.dataset.v && t.type !== 'color' && t.tagName !== 'SELECT') commit(() => { it.visual[t.dataset.v] = t.value; }, it.id + 'v' + t.dataset.v);
+  else if (t.dataset.v && t.type === 'color') commit(() => { it.visual.color = t.value; }, it.id + 'color');
+  else if (t.dataset.s && t.dataset.p === 'value'){ commit(() => { it[t.dataset.s][+t.dataset.i].value = parseFloat(t.value) || 0; }, it.id + t.dataset.s + t.dataset.i);
+    const say = t.closest('.srow').querySelector('.say'); if (say) say.textContent = describeMod(it[t.dataset.s][+t.dataset.i]); }
+});
+ed.addEventListener('change', e => {
+  const it = items.find(i => i.id === sel); if (!it) return; const t = e.target;
+  if (t.tagName !== 'SELECT') { if (t.dataset.f || t.dataset.s || t.dataset.v) renderEditor(); return; }
+  if (t.dataset.f) commit(() => setField(it, t.dataset.f, t.value));
+  else if (t.dataset.v) commit(() => { it.visual[t.dataset.v] = t.value; });
+  else if (t.dataset.s) commit(() => { it[t.dataset.s][+t.dataset.i][t.dataset.p] = t.value; });
+});
+ed.addEventListener('click', e => {
+  const it = items.find(i => i.id === sel); if (!it) return; const t = e.target.closest('button'); if (!t) return;
+  if (t.dataset.bench) addToBench(t.dataset.bench);
+  else if (t.id === 'dupBtn') duplicate(it.id);
+  else if (t.id === 'delBtn') removeItem(it.id);
+  else if (t.id === 'copyId'){ if (navigator.clipboard) navigator.clipboard.writeText(it.id).then(() => toast('id copied'), () => toast(it.id)); }
+  else if (t.dataset.pool) commit(() => { const p = t.dataset.pool; it.pools = it.pools.includes(p) ? it.pools.filter(x => x !== p) : it.pools.concat(p); });
+  else if (t.dataset.sadd) commit(() => it[t.dataset.sadd].push({ stat:(STATS[0] || {}).id || '', kind:'Flat', value:0 }));
+  else if (t.dataset.sdel) commit(() => it[t.dataset.sdel].splice(+t.dataset.i, 1));
+  else if (t.dataset.tdel) commit(() => it.tags.splice(+t.dataset.tdel, 1));
+});
+ed.addEventListener('keydown', e => {
+  if (e.target.id !== 'tagIn' || e.key !== 'Enter') return;
+  const it = items.find(i => i.id === sel), v = kebab(e.target.value);
+  if (it && v && !it.tags.includes(v)) commit(() => it.tags.push(v));
+  setTimeout(() => { const el = $('#tagIn'); if (el) el.focus(); });
+});
+$('#benchGrid').addEventListener('click', e => {
+  const t = e.target.closest('button'); if (!t) return;
+  if (t.dataset.bx){ bench.entries = bench.entries.filter(x => x.id !== t.dataset.bx); }
+  else if (t.dataset.bn){ const x = bench.entries.find(x => x.id === t.dataset.bn); if (x){ x.n += +t.dataset.d; if (x.n < 1) bench.entries = bench.entries.filter(y => y !== x); } }
+  else return;
+  save(); render('soft');
+});
+$('#benchShot').addEventListener('change', e => { bench.shot = e.target.value; mode = 'bench'; save(); render('soft'); });
+$('#benchRandom').addEventListener('click', randomBuild);
+$('#benchClear').addEventListener('click', () => { bench.entries = []; save(); render('soft'); });
+$('#presetSave').addEventListener('click', () => {
+  const name = 'Build ' + new Date().toLocaleString();
+  try { const ps = JSON.parse(localStorage.getItem(PRESETS) || '{}'); ps[name] = clone(bench); localStorage.setItem(PRESETS, JSON.stringify(ps)); toast('Saved as "' + name + '"'); } catch(e){ toast('Presets need browser storage'); }
+  renderBench();
+});
+$('#presetSel').addEventListener('change', e => {
+  if (!e.target.value) return;
+  try { const ps = JSON.parse(localStorage.getItem(PRESETS) || '{}'); if (ps[e.target.value]){ bench = clone(ps[e.target.value]); mode = 'bench'; save(); render('soft'); } } catch(err){}
+});
+$('#benchCopy').addEventListener('click', () => {
+  const t = 'Shot: ' + bench.shot.replace('SO_Shot_', '') + '\n' + benchEntries().map(([it, n]) => '- ' + it.name + (n > 1 ? ' ×' + n : '')).join('\n');
+  if (navigator.clipboard) navigator.clipboard.writeText(t).then(() => toast('Build copied'), () => toast('Copy blocked'));
+});
+$('#modeItem').addEventListener('click', () => { mode = 'item'; syncView(); });
+$('#modeBench').addEventListener('click', () => { mode = 'bench'; syncView(); });
+$('#anim').addEventListener('change', e => V.playAnim && V.playAnim(e.target.value));
+$('#camGame').addEventListener('click', () => V.camGame && V.camGame());
+$('#camOrbit').addEventListener('click', () => V.camOrbit && V.camOrbit());
+$('#fireBtn').addEventListener('click', e => { V.firing = !V.firing; e.target.classList.toggle('on', V.firing); });
+$('#undoBtn').addEventListener('click', undo);
+$('#redoBtn').addEventListener('click', redo);
+$('#helpBtn').addEventListener('click', () => $('#help').style.display = 'grid');
+$('#helpClose').addEventListener('click', () => $('#help').style.display = 'none');
+$('#addBtn').addEventListener('click', () => { $('#addKinds').innerHTML = KINDS.map(k => '<button data-kind="' + k.k + '" style="border-color:' + k.c + '">' + esc(k.l) + '</button>').join(''); $('#addModal').style.display = 'grid'; });
+$('#addKinds').addEventListener('click', e => { const b = e.target.closest('[data-kind]'); if (!b) return; $('#addModal').style.display = 'none'; addItem(b.dataset.kind); });
+$('#addClose').addEventListener('click', () => $('#addModal').style.display = 'none');
+
+load();
+initViewer();
+render('all');
+}
+});
+parent.postMessage({ type: 'forge:ready' }, '*');
+</script>
+</body>
+</html>
