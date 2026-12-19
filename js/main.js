@@ -6,6 +6,7 @@ import { content } from './content.js';
 import { drafts, baseBranch } from './drafts.js';
 import { diff } from './diff.js';
 import { board } from './board.js';
+import { validateAll, resetValidation } from './validate.js';
 
 const $ = id => document.getElementById(id);
 /** Makes an element with properties and children. */
@@ -67,9 +68,28 @@ function renderChanges() {
   }
   $('changeCount').textContent = lines.length;
   $('changeList').replaceChildren(...lines.map(l => el('li', { textContent: l })));
-  $('saveDraft').disabled = files.length === 0;
+  $('saveDraft').disabled = files.length === 0 || errorCount > 0;
+  $('saveDraft').title = errorCount ? 'Fix the errors first' : '';
   $('saveDraft').textContent = drafts.isDraft(content.branch) ? 'Save' : 'Save as draft';
   updatePrButton();
+}
+
+/** Problems found by the last validation; Save and Open PR wait until it is 0. */
+let errorCount = 0;
+
+/** Validates everything and fills the Errors panel (debounced while typing). */
+function scheduleValidation() {
+  clearTimeout(scheduleValidation.t);
+  scheduleValidation.t = setTimeout(async () => {
+    let errors;
+    try { errors = await validateAll(); }
+    catch (e) { errors = [{ text: e.message }]; }
+    errorCount = errors.length;
+    $('errorCount').textContent = errorCount;
+    $('errorList').replaceChildren(...errors.map(x => el('li', { textContent: x.text })));
+    hub.emit('validation:changed', errors);
+    renderChanges();
+  }, 250);
 }
 
 /** The pull request for the loaded draft (null when none), refreshed on load, save and open. */
@@ -81,7 +101,7 @@ function updatePrButton() {
   const onDraft = drafts.isDraft(content.branch);
   if (currentPr && currentPr.draft) { b.textContent = 'Mark ready for review'; b.disabled = false; }
   else if (currentPr) { b.textContent = `View PR #${currentPr.number}`; b.disabled = false; }
-  else { b.textContent = 'Open PR'; b.disabled = !onDraft || content.dirty().length > 0; }
+  else { b.textContent = 'Open PR'; b.disabled = !onDraft || content.dirty().length > 0 || errorCount > 0; }
 }
 
 /** Looks up the loaded draft's pull request. */
@@ -97,6 +117,8 @@ async function loadBranch(branch) {
   $('editorHost').replaceChildren(el('p', { className: 'placeholder', textContent: `Loading ${branch}…` }));
   try {
     await content.load(branch);
+    resetValidation();
+    scheduleValidation();
     renderTypes();
     renderChanges();
     refreshPrState();
@@ -118,7 +140,7 @@ hub.on('auth:changed', user => {
   toast(`Signed in as ${user.login}`);
   loadBranch(startBranch);
 });
-hub.on('content:edited', renderChanges);
+hub.on('content:edited', () => { renderChanges(); scheduleValidation(); });
 hub.on('branch:changed', () => fillPicker());
 
 /** Draft picker: the base branch plus every open draft, with the loaded branch selected. */
