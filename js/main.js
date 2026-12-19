@@ -1,17 +1,23 @@
-// Entry point: sign-in now; content, drafts and editors are wired in as they are built.
+// Entry point: sign-in, then content for a branch; drafts and editors are wired in as they are built.
 import { config } from './config.js';
 import { hub } from './bus.js';
 import { auth } from './auth.js';
+import { content } from './content.js';
 
 const $ = id => document.getElementById(id);
+/** Makes an element with properties and children. */
+const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
+
+/** Branch to start on: ?branch= in the address (for testing a branch before it merges), else the base branch. */
+const startBranch = new URLSearchParams(location.search).get('branch') || config.baseBranch;
 
 /** Shows a short message at the bottom of the page. */
 export function toast(text, ms = 2400) {
-  const el = $('toast');
-  el.textContent = text;
-  el.classList.add('show');
+  const t = $('toast');
+  t.textContent = text;
+  t.classList.add('show');
   clearTimeout(toast.t);
-  toast.t = setTimeout(() => el.classList.remove('show'), ms);
+  toast.t = setTimeout(() => t.classList.remove('show'), ms);
 }
 
 /** Runs a sign-in attempt, showing its error under the form. */
@@ -21,20 +27,70 @@ async function attempt(fn) {
   catch (e) { $('signinStatus').textContent = e.message || String(e); }
 }
 
-/** Swaps the sign-in screen and the editor chrome when the user changes. */
+/** Sidebar: one button per content type in hub.json. */
+function renderTypes() {
+  const list = $('typeList');
+  list.replaceChildren();
+  for (const [id, t] of content.types) {
+    const b = el('button', { type: 'button', className: 'navlink', textContent: t.entry.title });
+    b.dataset.type = id;
+    b.addEventListener('click', () => openType(id));
+    list.append(el('li', {}, b));
+  }
+}
+
+/** Main area: the chosen type. Until its editor is ported this shows what was loaded. */
+function openType(id) {
+  const t = content.get(id);
+  for (const b of document.querySelectorAll('.navlink')) b.classList.toggle('active', b.dataset.type === id);
+  $('boardHost').hidden = true;
+  const host = $('editorHost');
+  host.hidden = false;
+  const rows = Array.isArray(t.data.items) ? `${t.data.items.length} rows` : Array.isArray(t.data.game) ? `${t.data.game.length} phases` : '';
+  host.replaceChildren(el('div', { className: 'placeholder' },
+    el('h1', { textContent: t.entry.title }),
+    el('p', { textContent: `${config.contentRoot}/${t.entry.path} on ${content.branch} · ${rows}` }),
+    el('p', { textContent: `Schema: ${t.schema ? t.schema.title : 'missing'} · Catalogs: ${Object.keys(t.catalogs).join(', ') || 'none'}` }),
+    el('p', { className: 'dim', textContent: `The ${t.entry.editor} editor moves in here next.` })));
+}
+
+/** Changes panel: files that differ from the loaded branch. */
+function renderChanges() {
+  const files = content.dirty();
+  $('changeCount').textContent = files.length;
+  $('changeList').replaceChildren(...files.map(f => el('li', { textContent: f.path })));
+  $('saveDraft').disabled = files.length === 0;
+}
+
+/** Loads a branch and redraws everything that depends on it. */
+async function loadBranch(branch) {
+  $('editorHost').hidden = false;
+  $('editorHost').replaceChildren(el('p', { className: 'placeholder', textContent: `Loading ${branch}…` }));
+  try {
+    await content.load(branch);
+    renderTypes();
+    renderChanges();
+    const first = content.types.keys().next().value;
+    if (first) openType(first);
+  } catch (e) {
+    $('editorHost').replaceChildren(el('p', { className: 'placeholder error', textContent: e.message || String(e) }));
+  }
+}
+
 hub.on('auth:changed', user => {
   $('signin').hidden = !!user;
   $('branchBox').hidden = $('actionBox').hidden = $('panel').hidden = !user;
   $('userBox').replaceChildren();
-  if (!user) return;
-  const name = document.createElement('span');
-  name.textContent = user.login;
-  const out = document.createElement('button');
-  out.type = 'button';
-  out.textContent = 'Sign out';
+  if (!user) { $('editorHost').hidden = true; $('typeList').replaceChildren(); return; }
+  const out = el('button', { type: 'button', textContent: 'Sign out' });
   out.addEventListener('click', () => auth.signOut());
-  $('userBox').append(name, ' ', out);
+  $('userBox').append(el('span', { textContent: user.login }), ' ', out);
   toast(`Signed in as ${user.login}`);
+  loadBranch(startBranch);
+});
+hub.on('content:edited', renderChanges);
+hub.on('branch:changed', branch => {
+  $('branchPicker').replaceChildren(el('option', { value: branch, textContent: branch }));
 });
 
 $('signinGithub').disabled = !config.authUrl;
@@ -42,6 +98,11 @@ if (!config.authUrl) $('signinStatus').textContent = 'GitHub sign-in is not set 
 $('signinGithub').addEventListener('click', () => attempt(() => auth.signInWithGitHub()));
 $('tokenUse').addEventListener('click', () => attempt(async () => { await auth.useToken($('tokenInput').value); $('tokenInput').value = ''; }));
 $('tokenInput').addEventListener('keydown', e => { if (e.key === 'Enter') $('tokenUse').click(); });
+for (const tab of document.querySelectorAll('.tabs button')) tab.addEventListener('click', () => {
+  for (const t of document.querySelectorAll('.tabs button')) t.classList.toggle('active', t === tab);
+  $('errorList').hidden = tab.dataset.tab !== 'errors';
+  $('changeList').hidden = tab.dataset.tab !== 'changes';
+});
 
 hub.emit('boot', config);
 auth.restore();

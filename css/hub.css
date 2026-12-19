@@ -26,3 +26,5 @@ button.primary{background:var(--gold);color:#1a1405;border-color:var(--gold);fon
 #errorList li{color:var(--red)}#changeList li{color:var(--text)}
 .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 16px;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.show{opacity:1}
+.placeholder{padding:32px;max-width:720px}.placeholder h1{font-size:22px;margin:0 0 8px}.placeholder p{color:var(--dim)}
+.placeholder.error,.placeholder .error{color:var(--red)}.dim{color:var(--faint)}
