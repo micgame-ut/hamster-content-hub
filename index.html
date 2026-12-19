@@ -56,6 +56,17 @@
   </aside>
 </div>
 
+<dialog id="draftDialog">
+  <form method="dialog">
+    <h2>New draft</h2>
+    <p class="dim">A draft is your own copy of the content. Save as often as you like; nothing reaches the game until its pull request is merged.</p>
+    <label for="draftName">Short name</label>
+    <input id="draftName" maxlength="40" placeholder="overclock buff" autocomplete="off">
+    <p class="status" id="draftStatus"></p>
+    <menu><button value="cancel" type="submit">Cancel</button> <button id="draftCreate" value="ok" type="submit" class="primary">Create draft</button></menu>
+  </form>
+</dialog>
+
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script type="module" src="js/main.js"></script>
 </body>

@@ -3,13 +3,14 @@ import { config } from './config.js';
 import { hub } from './bus.js';
 import { auth } from './auth.js';
 import { content } from './content.js';
+import { drafts, baseBranch } from './drafts.js';
 
 const $ = id => document.getElementById(id);
 /** Makes an element with properties and children. */
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 
 /** Branch to start on: ?branch= in the address (for testing a branch before it merges), else the base branch. */
-const startBranch = new URLSearchParams(location.search).get('branch') || config.baseBranch;
+const startBranch = new URLSearchParams(location.search).get('branch') || baseBranch;
 
 /** Shows a short message at the bottom of the page. */
 export function toast(text, ms = 2400) {
@@ -60,6 +61,7 @@ function renderChanges() {
   $('changeCount').textContent = files.length;
   $('changeList').replaceChildren(...files.map(f => el('li', { textContent: f.path })));
   $('saveDraft').disabled = files.length === 0;
+  $('saveDraft').textContent = drafts.isDraft(content.branch) ? 'Save' : 'Save as draft';
 }
 
 /** Loads a branch and redraws everything that depends on it. */
@@ -89,9 +91,54 @@ hub.on('auth:changed', user => {
   loadBranch(startBranch);
 });
 hub.on('content:edited', renderChanges);
-hub.on('branch:changed', branch => {
-  $('branchPicker').replaceChildren(el('option', { value: branch, textContent: branch }));
+hub.on('branch:changed', () => fillPicker());
+
+/** Draft picker: the base branch plus every open draft, with the loaded branch selected. */
+async function fillPicker() {
+  let names = [];
+  try { names = await drafts.list(); } catch (e) { toast(e.message); }
+  const all = [baseBranch, ...names];
+  if (content.branch && !all.includes(content.branch)) all.push(content.branch);
+  $('branchPicker').replaceChildren(...all.map(n => el('option', { value: n, textContent: n === baseBranch ? `${n} (read only)` : n, selected: n === content.branch })));
+}
+
+/** Asks before throwing away unsaved edits. */
+const okToLeave = () => content.dirty().length === 0 || confirm('You have unsaved changes. Leave them?');
+
+$('branchPicker').addEventListener('change', e => {
+  if (okToLeave()) loadBranch(e.target.value);
+  else e.target.value = content.branch;
 });
+
+/** New draft dialog; when it opens with unsaved edits on the base branch, they move into the new draft. */
+async function newDraft(carryEdits) {
+  $('draftStatus').textContent = '';
+  $('draftName').value = '';
+  $('draftDialog').showModal();
+  $('draftDialog').onclose = async () => {
+    if ($('draftDialog').returnValue !== 'ok') return;
+    try {
+      const kept = carryEdits ? new Map([...content.types].map(([id, t]) => [id, t.data])) : null;
+      const branch = await drafts.create(auth.user.login, $('draftName').value);
+      await loadBranch(branch);
+      if (kept) for (const [id, data] of kept) content.set(id, data);
+      toast(`Draft ${branch} created`);
+    } catch (e) { toast(e.message, 5000); }
+  };
+}
+
+$('newDraft').addEventListener('click', () => { if (okToLeave()) newDraft(false); });
+$('saveDraft').addEventListener('click', async () => {
+  if (!drafts.isDraft(content.branch)) { newDraft(true); return; }
+  $('saveDraft').disabled = true;
+  try { await drafts.save(); toast('Saved to ' + content.branch); }
+  catch (e) { toast(e.message, 6000); }
+  renderChanges();
+});
+window.addEventListener('beforeunload', e => { if (content.dirty().length) e.preventDefault(); });
+
+// Local testing only: the console can reach the modules (no editors exist yet to make edits with).
+if (location.hostname === 'localhost') window.hubDebug = { content, drafts, hub };
 
 $('signinGithub').disabled = !config.authUrl;
 if (!config.authUrl) $('signinStatus').textContent = 'GitHub sign-in is not set up yet; use a personal token.';
