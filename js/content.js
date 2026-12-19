@@ -51,15 +51,16 @@ export const content = {
       return cache.get(path);
     };
 
-    const types = new Map();
+    const loaded = new Map();
     await Promise.all(manifest.types.map(async entry => {
       const original = await gh.readFile(full(entry.path), sha);
       if (original == null) throw new GitHubError(404, `${full(entry.path)} is missing on ${branch}.`);
       const [schema, ...catalogs] = await Promise.all([readJson(entry.schema), ...(entry.catalogs || []).map(readJson)]);
       const named = {};
       (entry.catalogs || []).forEach((path, i) => { named[path.split('/').pop().replace(/\.json$/, '')] = catalogs[i]; });
-      types.set(entry.id, { entry, data: parse(original, entry.path), original: original.replace(/\r\n/g, '\n'), indent: indentOf(original), newline: /\n$/.test(original), schema, catalogs: named });
+      loaded.set(entry.id, { entry, data: parse(original, entry.path), original: original.replace(/\r\n/g, '\n'), indent: indentOf(original), newline: /\n$/.test(original), schema, catalogs: named });
     }));
+    const types = new Map(manifest.types.map(e => [e.id, loaded.get(e.id)])); // keep hub.json order
 
     this.branch = branch;
     this.headSha = sha;

@@ -98,7 +98,10 @@ export async function validateAll() {
   for (const [id, t] of content.types) {
     const title = t.entry.title;
     if (!t.schema) { out.push({ id, text: `${title}: schema ${t.entry.schema} is missing` }); continue; }
-    if (!compiled.has(t.entry.schema)) compiled.set(t.entry.schema, ajv.compile(t.schema));
+    if (!compiled.has(t.entry.schema)) {
+      if (t.schema.$id) ajv.removeSchema(t.schema.$id); // Ajv keeps schemas by $id; a reloaded branch brings the same ids again
+      compiled.set(t.entry.schema, ajv.compile(t.schema));
+    }
     const check = compiled.get(t.entry.schema);
     if (!check(t.data)) for (const e of check.errors.slice(0, 100)) out.push({ id, text: `${where(title, t.data, e.instancePath)} ${say(e)}` });
     const extra = [];

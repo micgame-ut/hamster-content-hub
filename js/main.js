@@ -234,7 +234,7 @@ function card(c) {
   const when = c.updated ? new Date(c.updated).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '';
   return el('article', { className: 'card' },
     el('h3', { textContent: c.name }),
-    el('p', { className: 'meta', textContent: `${c.author} · ${when}` }),
+    el('p', { className: 'meta', textContent: when ? `${c.author} · ${when}` : `${c.author} · no saves yet` }),
     el('p', { className: 'meta', textContent: `${c.files} file${c.files === 1 ? '' : 's'} changed · ${c.ahead} save${c.ahead === 1 ? '' : 's'}${c.behind ? ` · ${c.behind} behind ${baseBranch}` : ''}` }),
     c.flag ? el('p', { className: c.flag === 'Changes requested' ? 'flag warn' : 'flag', textContent: c.flag }) : '',
     el('div', { className: 'cardbuttons' }, ...buttons));
