@@ -73,6 +73,12 @@ export const drafts = {
     return commit.sha;
   },
 
+  /** True when the draft has saved commits the base branch lacks (a pull request needs at least one). */
+  async hasSaves(branch = content.branch) {
+    const cmp = await gh.get(repoPath(`/compare/${encodeURIComponent(baseBranch)}...${encodeURIComponent(branch)}`));
+    return !!cmp && cmp.ahead_by > 0;
+  },
+
   /** The open pull request from this draft, or null. */
   async findPr(branch = content.branch) {
     const prs = await gh.get(repoPath(`/pulls?state=open&head=${encodeURIComponent(config.owner + ':' + branch)}`));

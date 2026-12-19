@@ -49,6 +49,7 @@ function openType(id) {
   const t = content.get(id);
   for (const b of document.querySelectorAll('.navlink')) b.classList.toggle('active', b.dataset.type === id);
   $('boardHost').hidden = true;
+  currentType = id;
   const host = $('editorHost');
   host.hidden = false;
   host.querySelector('.placeholder')?.remove();
@@ -98,6 +99,10 @@ function scheduleValidation() {
 
 /** The pull request for the loaded draft (null when none), refreshed on load, save and open. */
 let currentPr = null;
+/** True once the loaded draft has saves the base branch lacks; Open PR waits for it. */
+let draftHasSaves = false;
+/** The content type on screen, kept when another branch loads. */
+let currentType = null;
 
 /** PR button: Open PR, Mark ready for review (draft PR) or View PR (open for review). */
 function updatePrButton() {
@@ -105,13 +110,20 @@ function updatePrButton() {
   const onDraft = drafts.isDraft(content.branch);
   if (currentPr && currentPr.draft) { b.textContent = 'Mark ready for review'; b.disabled = false; }
   else if (currentPr) { b.textContent = `View PR #${currentPr.number}`; b.disabled = false; }
-  else { b.textContent = 'Open PR'; b.disabled = !onDraft || content.dirty().length > 0 || errorCount > 0; }
+  else {
+    b.textContent = 'Open PR';
+    b.disabled = !onDraft || !draftHasSaves || content.dirty().length > 0 || errorCount > 0;
+    b.title = onDraft && !draftHasSaves ? 'Save at least once first' : '';
+  }
 }
 
 /** Looks up the loaded draft's pull request. */
 async function refreshPrState() {
   currentPr = null;
-  if (drafts.isDraft(content.branch)) { try { currentPr = await drafts.findPr(); } catch (e) { toast(e.message); } }
+  draftHasSaves = false;
+  if (drafts.isDraft(content.branch)) {
+    try { [currentPr, draftHasSaves] = await Promise.all([drafts.findPr(), drafts.hasSaves()]); } catch (e) { toast(e.message); }
+  }
   updatePrButton();
 }
 
@@ -127,8 +139,8 @@ async function loadBranch(branch) {
     renderTypes();
     renderChanges();
     refreshPrState();
-    const first = content.types.keys().next().value;
-    if (first) openType(first);
+    const keep = currentType && content.types.has(currentType) ? currentType : content.types.keys().next().value; // stay on the open editor
+    if (keep) openType(keep);
   } catch (e) {
     $('editorHost').replaceChildren(el('p', { className: 'placeholder error', textContent: e.message || String(e) }));
   }
@@ -188,6 +200,7 @@ $('saveDraft').addEventListener('click', async () => {
   $('saveDraft').disabled = true;
   try {
     await drafts.save();
+    draftHasSaves = true;
     toast('Saved to ' + content.branch);
     if (currentPr) { await drafts.refreshPr(); toast(`Saved; PR #${currentPr.number} summary updated`); }
   }
