@@ -51,6 +51,12 @@ main>section:last-child{border-right:0}
 #toolbar label{color:var(--dim);font-size:12px}
 #polarwrap{flex:1;min-height:260px;position:relative;background:radial-gradient(circle at 50% 50%,#0c0a14 0%,#171229 75%,#0c0a14 100%);border:1px solid var(--line);border-radius:10px}
 #polar,#strip{width:100%;height:100%;display:block;user-select:none;touch-action:none}
+#estimate{flex:none;display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;background:#0f0d18;border:1px solid var(--line);border-radius:10px;font-size:12px;color:var(--muted)}
+#estimate b{color:var(--text);font-weight:600}
+#estimate svg{flex:1;height:24px;min-width:80px}
+#play.on{background:var(--gold);color:#1a1405;border-color:var(--gold)}
+#shipspeed{width:110px;vertical-align:middle}
+#playinfo{position:absolute;bottom:8px;left:10px;font-size:11px;color:var(--gold);pointer-events:none;letter-spacing:.04em}
 #striphost{height:150px;flex:none;background:#0f0d18;border:1px solid var(--line);border-radius:10px;position:relative}
 .vtitle{position:absolute;top:6px;left:10px;font-size:11px;color:var(--faint);pointer-events:none;text-transform:uppercase;letter-spacing:.06em}
 #hint{color:var(--faint);font-size:11.5px}
@@ -122,10 +128,14 @@ svg text{fill:var(--faint);font-size:8px;font-family:system-ui,sans-serif}
       <span class="sep"></span>
       <button id="fit" title="Fit the depth range to the pattern">Fit</button>
       <label>depth <input id="vmin" type="number" step="any"> to <input id="vmax" type="number" step="any"></label>
+      <span class="sep"></span>
+      <button id="play" title="Play the pattern at game speed, looping (Space)">▶ Play</button>
+      <label title="The player's speed: pieces approach at base + speed × multiplier, as in the game">Ship speed <input id="shipspeed" type="range" min="0" max="100" step="1" value="50"> <span id="shipval">50</span></label>
     </div>
-    <div id="polarwrap"><div class="vtitle">Down the tunnel · near outside, far inside · 0° right, 90° top</div><svg id="polar" viewBox="-115 -115 230 230"></svg></div>
+    <div id="polarwrap"><div class="vtitle">Down the tunnel · near outside, far inside · 0° right, 90° top</div><svg id="polar" viewBox="-115 -115 230 230"></svg><div id="playinfo"></div></div>
+    <div id="estimate" title="How long this pattern takes at the chosen ship speed, and how many pieces arrive per quarter second"></div>
     <div id="striphost"><div class="vtitle">Depth strip · arrival order left to right · angle up</div><svg id="strip" preserveAspectRatio="none"></svg></div>
-    <div id="hint"><span class="kbd" data-k="shift">Shift</span>-click adds to the selection · drag empty space to box-select · <span class="kbd" data-k="arrowleft">←</span><span class="kbd" data-k="arrowright">→</span> rotate · <span class="kbd" data-k="arrowup">↑</span><span class="kbd" data-k="arrowdown">↓</span> depth · <span class="kbd" data-k="control">Ctrl</span>+<span class="kbd" data-k="d">D</span> duplicate · <span class="kbd" data-k="delete">Del</span> delete · <span class="kbd" data-k="control">Ctrl</span>+<span class="kbd" data-k="a">A</span> all</div>
+    <div id="hint"><span class="kbd" data-k="shift">Shift</span>-click adds to the selection · drag empty space to box-select · <span class="kbd" data-k="arrowleft">←</span><span class="kbd" data-k="arrowright">→</span> rotate · <span class="kbd" data-k="arrowup">↑</span><span class="kbd" data-k="arrowdown">↓</span> depth · <span class="kbd" data-k="control">Ctrl</span>+<span class="kbd" data-k="d">D</span> duplicate · <span class="kbd" data-k="delete">Del</span> delete · <span class="kbd" data-k="control">Ctrl</span>+<span class="kbd" data-k="a">A</span> all · <span class="kbd" data-k=" ">Space</span> play</div>
   </section>
   <section>
     <div class="card" id="patcard"></div>
@@ -171,6 +181,12 @@ const LIFT_SCALE = 1.25, SETTLE_MS = 180;          // drag lift, drop overshoot-
 const SPARKLE_COUNT = 4, SPARKLE_MS = 600;         // cream four-point stars
 const UNDO_MS = 6000;                              // Undo offer after a delete
 const STAR_COLOR = '#fff3d6';
+const LOOP_GAP_S = 0.6;                            // pause before the play preview loops
+const PERSPECTIVE = 0.35;                          // on-screen size at the spawn plane, relative to the player's ring
+const DENSITY_BIN_S = 0.25;                        // estimate bar: arrivals are counted per quarter second
+const TUNNEL_STEP = 5;                             // play preview: world units between the scrolling tunnel rings
+let shipSpeed = 50;                                // play preview and estimates
+let play = null;                                   // { t0 } while the preview runs
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 let settle = null;                                 // { set, t0 } while dropped pieces settle
 let savedNew = new Set();                          // new patterns (no Unity asset yet) already saved once
@@ -254,6 +270,8 @@ function glyph(kind, x, y, s, attrs = {}) {
 
 // ---------- pattern views ----------
 function renderPolar() {
+  if (play) { renderPlay(); return; }
+  $('playinfo').textContent = '';
   const svg = $('polar'); svg.replaceChildren();
   for (let a = 0; a < 360; a += 15) {
     const c = Math.cos(a * Math.PI / 180), s = -Math.sin(a * Math.PI / 180);
@@ -293,6 +311,7 @@ function renderStrip() {
   if (drag && drag.moved) { const a = p.pieces[drag.anchor], [ax, ay] = stripXY(a.angle, a.depth); svg.append(el('line', { x1: SX0, y1: ay, x2: stripW - 10, y2: ay, stroke: '#f5c542', 'stroke-opacity': .6, 'stroke-dasharray': '3 3' }), el('line', { x1: ax, y1: SY0, x2: ax, y2: stripH - 12, stroke: '#f5c542', 'stroke-opacity': .6, 'stroke-dasharray': '3 3' })); }
   p.pieces.forEach((q, i) => { const [x, y] = stripXY(q.angle, q.depth); const g = el('g', { class: 'piece', 'data-i': i }); g.append(glyph(q.kind, x, y, 4 * (drag && drag.moved && drag.orig.has(i) ? LIFT_SCALE : settleScale(i)), { stroke: sel.has(i) ? '#fff' : '#0009', 'stroke-width': sel.has(i) ? 1.5 : .6 })); const tt = el('title'); tt.textContent = pieceLabel(q, i); g.append(tt); svg.append(g); });
   for (const gq of ghosts()) { const [x, y] = stripXY(gq.angle, gq.depth); svg.append(glyph(gq.kind, x, y, 3.6, { class: 'ghost', stroke: '#fff', 'stroke-dasharray': '1 1' })); }
+  if (play) stripPlayheads(svg, p);
   if (box && box.view === 'strip') svg.append(el('rect', { ...boxRect(), fill: '#f5c54211', stroke: '#f5c542' }));
 }
 function pieceLabel(q, i) { const k = kindOf(q.kind); return `${q.name || `${k ? k.label : q.kind} ${i + 1}`}\n${k ? k.label : '?' + q.kind} · ${q.angle}° · depth ${q.depth}${q.radius !== undefined ? ` · radius ${q.radius}` : ''}`; }
@@ -301,6 +320,7 @@ function pieceLabel(q, i) { const k = kindOf(q.kind); return `${q.name || `${k ?
 let drag = null, box = null;
 function bindView(svg, from, name) {
   svg.addEventListener('pointerdown', ev => {
+    if (play) { togglePlay(false); return; }   // a click in either view stops the preview
     if (!pat()) return;
     const pt = svgPoint(svg, ev), g = ev.target.closest('.piece');
     svg.setPointerCapture(ev.pointerId);
@@ -596,7 +616,8 @@ function renderBundles() {
     <div class="row"><label>Patterns per run</label><input id="bcmin" type="number" min="1" step="1" value="${b.count.min}"> to <input id="bcmax" type="number" min="1" step="1" value="${b.count.max}"></div>
     <div class="row"><label>Gap (s)</label><input id="bgmin" type="number" min="0" step="any" value="${b.gap.min}"> to <input id="bgmax" type="number" min="0" step="any" value="${b.gap.max}"></div>
     <div class="row"><label>Clear points</label><input id="bclear" type="number" min="0" step="any" value="${b.clearPoints ?? 0}"><label style="min-width:0">Perfect bonus</label><input id="bperf" type="number" min="0" step="any" value="${b.perfectBonus ?? 0}"></div>
-    <div class="row"><span class="hint">${b.asset ? esc(b.asset.split('/').pop()) : 'new asset on import'}</span></div></div>
+    <div class="row"><span class="hint">${b.asset ? esc(b.asset.split('/').pop()) : 'new asset on import'}</span></div>
+    <div class="row"><span class="hint" id="bestimate">${bundleEstimate(b)}</span></div></div>
     <div class="card"><h2>Patterns in the bundle</h2>
     <table class="ent"><tr><th></th><th>Pattern</th><th>Weight</th><th>Rotate</th><th>Step °</th><th>Mirror</th><th></th></tr>
     ${(b.entries || []).map((e, k) => `<tr><td data-th="${k}"></td><td><select data-e="${k}" data-f="pattern">${sorted.map(p => `<option value="${esc(p.id)}"${p.id === e.pattern ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}${data.patterns.some(p => p.id === e.pattern) ? '' : `<option selected value="${esc(e.pattern)}">? ${esc(e.pattern)}</option>`}</select></td>
@@ -659,6 +680,83 @@ function bindLists() {
   armed($('bdel'), () => { const b = data.bundles[bi]; if (!b) return; setTimeout(() => undoToast(`Deleted bundle ${b.name}`)); edit(() => { for (const l of data.pools) l.bundles = (l.bundles || []).filter(e => e.bundle !== b.id); data.bundles.splice(bi, 1); clampIndexes(); }); });
   $('lnew').onclick = () => edit(() => { let n = 1, name = 'NewConstellation'; while (data.pools.some(l => l.constellation === name)) name = 'NewConstellation' + ++n; data.pools.push({ constellation: name, noRepeat: 1, bundles: [] }); li = data.pools.length - 1; });
   armed($('ldel'), () => { const l = data.pools[li]; if (!l) return; setTimeout(() => undoToast(`Deleted pool ${l.constellation || 'Fallback'}`)); edit(() => { data.pools.splice(li, 1); clampIndexes(); }); });
+}
+
+// ---------- play preview and timing (the game's reveal rule, ObjectSpawner.SpawnPattern) ----------
+// Every piece appears at the spawn plane; each later depth waits (its depth gap) / approach speed, so in flight the
+// pieces keep their authored depth gaps. Approach speed = base + ship speed × multiplier (SpawnableTemplate).
+const approach = () => (cat.approachSpeed ?? 6) + (cat.speedMultiplier ?? 0.1) * shipSpeed;
+const spawnDist = () => cat.spawnDistance ?? 44;
+/** Reveal time, time on screen and the arrival bins of a pattern at the current ship speed. */
+function timing(p) {
+  const v = approach(), ds = p.pieces.map(q => q.depth), dmin = ds.length ? Math.min(...ds) : 0, dmax = ds.length ? Math.max(...ds) : 0;
+  const reveal = (dmax - dmin) / v, travel = spawnDist() / v;
+  const bins = new Array(Math.floor(reveal / DENSITY_BIN_S) + 1).fill(0);
+  for (const d of ds) bins[Math.min(bins.length - 1, Math.floor((d - dmin) / v / DENSITY_BIN_S))]++;
+  return { v, dmin, dmax, reveal, travel, total: reveal + travel, loop: reveal + travel + LOOP_GAP_S, bins };
+}
+const secs = s => s < 10 ? s.toFixed(1) : Math.round(s).toString();
+/** The bar under the tunnel view: reveal time, time to clear, and a density chart of arrivals. */
+function renderEstimate() {
+  const host = $('estimate'), p = pat();
+  if (!p || !p.pieces.length) { host.textContent = 'No pieces yet.'; return; }
+  const tm = timing(p), peak = Math.max(...tm.bins);
+  host.innerHTML = `<span>Reveal <b>${secs(tm.reveal)} s</b> · last piece reaches you at <b>${secs(tm.total)} s</b> · speed ${shipSpeed} → ${r2(tm.v)} u/s</span>`;
+  const svg = el('svg', { viewBox: `0 0 ${tm.bins.length} ${peak}`, preserveAspectRatio: 'none' });
+  tm.bins.forEach((n, i) => svg.append(el('rect', { x: i + .1, y: peak - n, width: .8, height: n, fill: n === peak ? '#f5c542' : '#6c5fa0' })));
+  const tt = el('title'); tt.textContent = `Pieces arriving per ${DENSITY_BIN_S} s · peak ${peak}`; svg.append(tt);
+  host.append(svg, Object.assign(document.createElement('span'), { textContent: `peak ${peak}/¼ s` }));
+}
+/** Bundle length range: the fewest shortest patterns with the shortest gaps, to the most longest with the longest. */
+function bundleEstimate(b) {
+  const reveals = (b.entries || []).map(e => data.patterns.find(p => p.id === e.pattern)).filter(p => p && p.pieces.length).map(p => timing(p).reveal).sort((x, y) => x - y);
+  if (!reveals.length) return 'Add patterns to see how long a run takes.';
+  const cmin = Math.max(1, b.count.min), cmax = Math.max(cmin, b.count.max), pick = (list, n) => Array.from({ length: n }, (_, i) => list[Math.min(i, list.length - 1)]).reduce((s, x) => s + x, 0);
+  const travel = spawnDist() / approach();
+  const lo = pick(reveals, cmin) + (cmin - 1) * b.gap.min + travel, hi = pick([...reveals].reverse(), cmax) + (cmax - 1) * b.gap.max + travel;
+  return `One run takes about <b>${secs(lo)}–${secs(hi)} s</b> until its last piece reaches you, at ship speed ${shipSpeed} (${r2(approach())} u/s; difficulty gap scaling not included).`;
+}
+/** Starts or stops the looping fly-in preview. */
+function togglePlay(on = !play) {
+  if (on && (!pat() || !pat().pieces.length)) return;
+  play = on ? { t0: performance.now() } : null;
+  $('play').classList.toggle('on', !!play); $('play').textContent = play ? '■ Stop' : '▶ Play';
+  if (play) { drag = null; box = null; requestAnimationFrame(playFrame); } else { renderPolar(); renderStrip(); }
+}
+function playFrame() { if (!play) return; renderPolar(); renderStrip(); requestAnimationFrame(playFrame); }
+/** Seconds into the current loop. */
+const playTime = tm => ((performance.now() - play.t0) / 1000) % tm.loop;
+/** On-screen scale of something `dist` units ahead of the player: 1 at the player, PERSPECTIVE at the spawn plane. */
+const depthScale = dist => { const k = PERSPECTIVE * spawnDist() / (1 - PERSPECTIVE); return k / Math.max(k * 0.05, k + dist); };
+/** The tunnel view while playing: scrolling rings, then every revealed piece flying toward the player and past. */
+function renderPlay() {
+  const svg = $('polar'), p = pat(); svg.replaceChildren();
+  if (!p) { togglePlay(false); return; }
+  const tm = timing(p), t = playTime(tm), D = spawnDist(), k = PERSPECTIVE * D / (1 - PERSPECTIVE);
+  const scroll = (((performance.now() - play.t0) / 1000) * tm.v) % TUNNEL_STEP;
+  for (let d = TUNNEL_STEP - scroll; d < D; d += TUNNEL_STEP) svg.append(el('circle', { cx: 0, cy: 0, r: R_OUT * depthScale(d), fill: 'none', stroke: '#2c2840', 'stroke-opacity': .25 + .75 * depthScale(d), 'stroke-width': .5 }));
+  svg.append(el('circle', { cx: 0, cy: 0, r: R_OUT, fill: 'none', stroke: '#3a3352', 'stroke-width': 1 }));
+  svg.append(el('circle', { cx: 0, cy: 0, r: R_OUT * PERSPECTIVE, fill: 'none', stroke: '#4fd6d0', 'stroke-opacity': .35, 'stroke-dasharray': '2 2', 'stroke-width': .6 }));
+  const live = [];
+  p.pieces.forEach(q => {
+    const appear = (q.depth - tm.dmin) / tm.v; if (t < appear) return;
+    const dist = D - tm.v * (t - appear); if (dist < -k * 0.5) return;   // flown past, off screen
+    live.push({ q, dist });
+  });
+  live.sort((a, b) => b.dist - a.dist);                                  // far first, near on top
+  for (const { q, dist } of live) {
+    const s = depthScale(dist), r = R_OUT * (q.radius ?? orbit()) / orbit() * s, a = q.angle * Math.PI / 180;
+    svg.append(glyph(q.kind, r * Math.cos(a), -r * Math.sin(a), 3.6 * Math.max(.25, s) * 1.15, { stroke: '#0009', 'stroke-width': .6, opacity: dist < 0 ? Math.max(0, 1 + dist / (k * 0.5)) : 1 }));
+  }
+  $('playinfo').textContent = `▶ ${secs(Math.min(t, tm.total))} / ${secs(tm.total)} s · speed ${shipSpeed} · ${live.length} on screen`;
+}
+/** Depth strip while playing: cyan = the depth being revealed at the spawn plane, gold = the depth reaching the player. */
+function stripPlayheads(svg, p) {
+  const tm = timing(p), t = playTime(tm);
+  for (const [d, color] of [[tm.dmin + tm.v * t, '#4fd6d0'], [tm.dmin + tm.v * (t - tm.travel), '#f5c542']]) {
+    if (d < view.dmin || d > view.dmax || d > tm.dmax + 1e-6 && color === '#4fd6d0') continue;
+    const [x] = stripXY(0, d); svg.append(el('line', { x1: x, y1: SY0 - 4, x2: x, y2: stripH - 12, stroke: color, 'stroke-width': 1.5 }));
+  }
 }
 
 // ---------- juice: sparkles, settle, snap guides, Undo toast, key hints ----------
@@ -731,7 +829,8 @@ function renderAll() {
   if (!data) return;
   $('counts').textContent = `${data.patterns.length} patterns · ${data.bundles.length} bundles · ${data.pools.length} pools`;
   $('vmin').value = view.dmin; $('vmax').value = view.dmax;
-  if (tab === 'patterns') { renderPatternList(); renderPatternCard(); renderPalette(); renderInspector(); renderShapes(); renderPolar(); renderStrip(); renderChecks(); }
+  if (play) togglePlay(false);
+  if (tab === 'patterns') { renderPatternList(); renderPatternCard(); renderPalette(); renderInspector(); renderShapes(); renderPolar(); renderStrip(); renderEstimate(); renderChecks(); }
   else if (tab === 'bundles') renderBundles(); else renderPools();
 }
 function onKey(ev) {
@@ -744,6 +843,7 @@ function onKey(ev) {
   if (mod && k === 'a') { ev.preventDefault(); sel = new Set(pat().pieces.map((_, i) => i)); renderAll(); }
   else if (mod && k === 'd') { ev.preventDefault(); duplicateSelection(); }
   else if (k === 'delete' || k === 'backspace') { ev.preventDefault(); deleteSelection(); }
+  else if (k === ' ') { ev.preventDefault(); togglePlay(); }
   else if (k === 'escape') { sel.clear(); setTool('select'); renderAll(); }
   else if (k === 'v') setTool('select');
   else if (k === 'p') setTool('place');
@@ -765,11 +865,14 @@ window.addEventListener('message', ev => {
   undo = []; redo = []; pi = 0; bi = 0; li = 0; sel.clear();
   savedNew = new Set(data.patterns.filter(p => !p.asset).map(p => p.id)); // already on the branch
   placeKind = shape.kind = (cat.pieces[0] || {}).id || 'linear';
+  $('shipspeed').max = cat.playerMaxSpeed ?? 100; if (play) togglePlay(false);
   fitView(); $('status').textContent = 'Loaded'; renderAll();
 });
 document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { setTab(b.dataset.tab); renderAll(); });
 $('tselect').onclick = () => setTool('select'); $('tplace').onclick = () => setTool('place');
 $('fit').onclick = () => { fitView(); renderAll(); };
+$('play').onclick = () => togglePlay();
+$('shipspeed').oninput = e => { shipSpeed = +e.target.value; $('shipval').textContent = shipSpeed; if (data && tab === 'patterns') renderEstimate(); };
 $('vmin').onchange = $('vmax').onchange = () => { const a = +$('vmin').value, b = +$('vmax').value; if (b > a) view = { dmin: a, dmax: b }; renderAll(); };
 $('psearch').oninput = renderPatternList;
 $('undo').onclick = () => step(undo, redo); $('redo').onclick = () => step(redo, undo);
