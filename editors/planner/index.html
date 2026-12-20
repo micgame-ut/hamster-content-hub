@@ -242,8 +242,8 @@ function wavesRow(p){
   const c = p.pool[p.cur]; if (!c) return '';
   const alias = aliasOf(c), l = poolFor(alias);
   const names = l ? (l.bundles || []).map(e => { const b = (WAVES.bundles || []).find(x => x.id === e.bundle); return b ? b.name : e.bundle; }) : [];
-  const text = !WAVES ? 'Waves not loaded' : l ? names.length + ' bundle' + (names.length === 1 ? '' : 's') + (names.length ? ': ' + names.join(', ') : '') : 'No pool (fallback)';
-  return '<div class="row"><label>Waves</label><span class="waves' + (WAVES && !l ? ' none' : '') + '" title="' + esc(text) + '">' + esc(text) + '</span>'
+  const text = !WAVES ? 'Waves not loaded' : l && !names.length ? 'Empty pool (add bundles)' : l ? names.length + ' bundle' + (names.length === 1 ? '' : 's') + (names.length ? ': ' + names.join(', ') : '') : 'No pool (fallback)';
+  return '<div class="row"><label>Waves</label><span class="waves' + (WAVES && (!l || !names.length) ? ' none' : '') + '" title="' + esc(text) + '">' + esc(text) + '</span>'
     + (alias ? '<button data-wp="' + esc(alias) + '" title="Open this constellation\'s pool in the Wave Editor">Edit pool</button>' : '') + '</div>';
 }
 window.addEventListener('message', ev => {

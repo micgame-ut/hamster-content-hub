@@ -209,7 +209,9 @@ const RANGE_MAX = 40;                              // chase range slider maximum
 const FOOT_FALLBACK = 0.7, DOT_MIN = 2.5;          // true-size dots: width when the catalog has none, smallest drawn radius
 const OVERLAP_SHARE = 0.9;                         // pieces overlap when their centres are closer than this × their average width
 const OVERLAP_COLOR = '#ff4d4d';
-let viewMode = localStorage.getItem('waves.viewMode') === 'camera' ? 'camera' : 'chart';  // polar view: chart or game camera
+// The hub's sandboxed frame has no origin, so storage throws there: remember the view only where storage works.
+const stored = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch { /* sandboxed */ } } };
+let viewMode = stored.get('waves.viewMode') === 'camera' ? 'camera' : 'chart';  // polar view: chart or game camera
 let shipSpeed = 50;                                // play preview and estimates
 let play = null;                                   // { t0 } while the preview runs
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -867,7 +869,7 @@ function renderPhases() {
       <span class="hint">Apply to phase</span>${bundleSelect(`data-apply="${pIx}"`, 'Add a bundle to every pool…')}</h2>
     ${ph.constellations.map(c => { const l = poolOf(c.alias); return `<div class="crow">
       <div class="cn">${esc(c.name)}<span class="ca">${esc(c.alias)}</span></div>
-      <div class="chips">${l ? (l.bundles || []).map((e, k) => { const b = data.bundles.find(x => x.id === e.bundle); return `<span class="chip">${esc(b ? b.name : e.bundle + ' (missing)')}<span class="w">×${e.weight}</span><button data-rm="${esc(c.alias)}|${k}" title="Remove from this pool">✕</button></span>`; }).join('') + bundleSelect(`data-add="${esc(c.alias)}"`, '+ bundle')
+      <div class="chips">${l ? (l.bundles && l.bundles.length ? '' : '<span class="nopool">Empty pool: add a bundle</span>') + (l.bundles || []).map((e, k) => { const b = data.bundles.find(x => x.id === e.bundle); return `<span class="chip">${esc(b ? b.name : e.bundle + ' (missing)')}<span class="w">×${e.weight}</span><button data-rm="${esc(c.alias)}|${k}" title="Remove from this pool">✕</button></span>`; }).join('') + bundleSelect(`data-add="${esc(c.alias)}"`, '+ bundle')
         : `<span class="nopool">No pool: uses the fallback${fb ? ` (${(fb.bundles || []).length} bundles)` : ''}</span>`}</div>
       <div class="btns">${l ? `<button data-edit="${esc(c.alias)}">Edit pool</button>` : `<button data-create="${esc(c.alias)}">Create pool</button>`}<button data-map="${esc(c.alias)}" title="Show this constellation in the Constellation Planner">Open in map</button></div>
     </div>`; }).join('') || '<p class="muted">No constellations in this phase.</p>'}</div>`).join('');
@@ -1095,7 +1097,7 @@ document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { setTab(
 $('tselect').onclick = () => setTool('select'); $('tplace').onclick = () => setTool('place');
 $('fit').onclick = () => { fitView(); renderAll(); };
 $('play').onclick = () => togglePlay();
-function setViewMode(m) { viewMode = m; localStorage.setItem('waves.viewMode', m); $('vchart').classList.toggle('on', m === 'chart'); $('vcam').classList.toggle('on', m === 'camera'); box = null; drag = null; if (data && cat) renderPolar(); }
+function setViewMode(m) { viewMode = m; stored.set('waves.viewMode', m); $('vchart').classList.toggle('on', m === 'chart'); $('vcam').classList.toggle('on', m === 'camera'); box = null; drag = null; if (data && cat) renderPolar(); }
 $('vchart').onclick = () => setViewMode('chart'); $('vcam').onclick = () => setViewMode('camera');
 setViewMode(viewMode);
 $('shipspeed').oninput = e => { shipSpeed = +e.target.value; $('shipval').textContent = shipSpeed; if (data && tab === 'patterns') renderEstimate(); };
