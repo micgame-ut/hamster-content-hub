@@ -104,6 +104,35 @@ main{display:grid;grid-template-columns:300px minmax(0,1fr) 380px;height:calc(10
 .stat .bar{grid-column:1/-1;height:4px;background:#221d33;border-radius:2px;overflow:hidden}
 .stat .bar i{display:block;height:100%;background:var(--gold)}
 .up{color:var(--green)} .down{color:var(--red)}
+/* Juice: rolling digits, diff badges, ghost bars, preview, synergy pips, bench cards, beams. */
+.stat .bar{position:relative}.stat .bar i{position:relative;z-index:1;transition:width .35s cubic-bezier(.2,.9,.3,1)}
+.stat .bar .gh{position:absolute;left:0;top:0;height:100%;background:#fff6;z-index:0;transition:opacity var(--ghost,900ms) ease-in}
+.stat .bar .pvb{position:absolute;left:0;top:0;height:100%;z-index:2;opacity:.55;background:repeating-linear-gradient(45deg,var(--pc) 0 3px,transparent 3px 6px)}
+.roll{display:inline-flex;font-variant-numeric:tabular-nums;align-items:flex-end}.roll>span:not(.dg){display:inline-block;height:1.2em;line-height:1.2em}.roll .dg{display:inline-block;height:1.2em;overflow:hidden;vertical-align:bottom}
+.roll .dg>span{display:flex;flex-direction:column;line-height:1.2em;transition:transform var(--roll,450ms) cubic-bezier(.2,.9,.3,1.15)}
+.dif{font-style:normal;font-size:11px;margin-left:6px;padding:0 5px;border-radius:4px;background:#ffffff10;transition:opacity .4s}
+.dif.up{background:#7ee07e22}.dif.down{background:#ff5d5d22}
+.pv{font-style:normal;margin-left:6px;font-weight:600}
+.syn{display:grid;grid-template-columns:auto 1fr auto;gap:0 8px;align-items:center;cursor:default}
+.syn[data-tag] b{color:var(--tc)}
+.syn .pips{display:flex;gap:3px}.syn .pips i{width:9px;height:9px;transform:rotate(45deg);border:1px solid #4fd6d066;background:transparent;border-radius:2px}
+.syn .pips i.on{background:var(--tc,var(--cyan));border-color:var(--tc,var(--cyan));box-shadow:0 0 6px var(--tc,var(--cyan))}
+.syn b{color:var(--tc,var(--cyan))}.syn .ct{color:var(--dim);font-variant-numeric:tabular-nums}.syn .who{grid-column:1/-1;font-size:11px;color:var(--faint)}
+.syn:hover{background:#ffffff08}
+#bwrap{position:relative;display:none;width:100%;height:100%;align-content:center}
+#cards.bench #bwrap{display:grid}#cards.bench #icard{display:none}
+#bcards{display:flex;flex-wrap:wrap;gap:22px;justify-content:center;align-content:center;padding:10px;position:relative;z-index:1}
+#beams{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;overflow:visible}
+#beams path.flow{stroke-dasharray:6 14;animation:flow var(--beam-ms,2000ms) linear infinite}
+#beams[data-hl] g:not(.hl){opacity:.12}
+@keyframes flow{to{stroke-dashoffset:-40}}
+.bcard{position:relative;width:var(--bw,92px);border-radius:10px;padding:7px 6px 8px;background:linear-gradient(170deg,#211c33,#15121f);border:1.5px solid var(--line);text-align:center;box-shadow:0 8px 18px #0008}
+.bcard.t-standard{border-color:color-mix(in srgb,var(--kc) 70%,transparent)}.bcard.t-rare{border-color:var(--gold);box-shadow:0 8px 18px #0008,0 0 14px #f5c54240}
+.bcard .band{height:3px;border-radius:2px;background:var(--kc);margin:0 4px 6px}
+.bcard .emb{width:38px;height:38px;border-radius:50%;margin:0 auto 5px;background:radial-gradient(circle at 35% 30%,#fff9 0%,var(--vc) 35%,color-mix(in srgb,var(--vc) 45%,#000) 100%);box-shadow:0 0 0 2px var(--kc)}
+.bcard .nm{font-size:11px;line-height:1.2;min-height:2.4em;display:flex;align-items:center;justify-content:center}
+.bcard .badge{position:absolute;top:-8px;right:-8px;min-width:22px;padding:1px 5px;border-radius:999px;background:var(--gold);color:#1a1405;font-size:11px;font-weight:700}
+@media (prefers-reduced-motion:reduce){#beams path.flow{animation:none}.roll .dg>span,.stat .bar i{transition:none}}
 .syn{padding:3px 0;border-bottom:1px solid #1f1b2c}
 .syn b{color:var(--cyan)}
 .rule{padding:4px 0;border-bottom:1px solid #1f1b2c;color:var(--dim)}
@@ -160,7 +189,7 @@ main{display:grid;grid-template-columns:300px minmax(0,1fr) 380px;height:calc(10
         <button id="fireBtn" class="on v3">Firing</button>
       </div>
       <div id="viewTitle"><b id="vtName"></b><span id="vtSub"></span></div>
-      <div id="cards"><div class="icard" id="icard"></div></div>
+      <div id="cards"><div class="icard" id="icard"></div><div id="bwrap"><div id="bcards"></div><svg id="beams"></svg></div></div>
       <div id="noGl">The 3D view needs WebGL and an internet connection (three.js loads from a CDN). Everything else works without it.</div>
     </div>
     <div id="bench">
@@ -259,6 +288,14 @@ const CARD_WOBBLE_DEG = 1.2, CARD_WOBBLE_S = 5;    // idle sway while not hovere
 const CARD_SPRING = { k: 0.12, damp: 0.8 };        // tilt spring
 const TIER_SHINE = { '': 'none', Standard: 'soft', Rare: 'beam' };
 const SHINE_PERIOD_S = 4;                          // one lap of the Rare border beam
+const ROLL_MS = 450, DIFF_MS = 1200, GHOST_MS = 900; // bench numbers: digit roll, diff badge, ghost bar fade
+const BENCH_CARD_W = 92;                           // small bench cards in the centre
+const BOOP_SCALE = 1.35, BOOP_MS = 250;            // stack count spring
+const SYNERGY_STEPS = [2, 3, 4];                   // synergy tracker pips (looks only, not a game rule)
+const BEAM_MS = 2000;                              // one pass of the flowing beam between cards sharing a tag
+const SPIN_MS = 900, SPIN_STAGGER_MS = 120;        // Random build: reel spin, then each card lands after the one before
+const TAG_COLORS = ['#4fd6d0', '#f5c542', '#b48cff', '#7ee07e', '#ff9a3c', '#ff5d73'];
+let lastTotals = null, lastCounts = null;          // previous bench state, for rolls, diffs and boops
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 let view = VIEW_DEFAULT;
 let savedOnce = new Set();                         // ids already saved (with a Unity asset, or saved this visit)
@@ -732,18 +769,16 @@ function renderBench(){
   const list = ents.map(([it, n]) => {
     const counts = it.kind === 'StatLevelUp' ? '×' + n : it.kind === 'Active' || it.kind === 'Consumable' || it.kind === 'Battery' ? '' : 'L' + n;
     const step = it.kind === 'Active' || it.kind === 'Consumable' ? '' : '<button class="mini" data-bn="' + esc(it.id) + '" data-d="-1">−</button><span class="n">' + counts + '</span><button class="mini" data-bn="' + esc(it.id) + '" data-d="1">+</button>';
-    return '<div class="ent"><span class="dot" style="width:8px;height:8px;border-radius:50%;background:' + KIND[it.kind].c + '"></span><span class="nm" title="' + esc(it.effect) + '">' + esc(it.name) + '</span>' + step + '<button class="mini" data-bx="' + esc(it.id) + '" title="Remove">×</button></div>';
+    return '<div class="ent" data-id="' + esc(it.id) + '"><span class="dot" style="width:8px;height:8px;border-radius:50%;background:' + KIND[it.kind].c + '"></span><span class="nm" title="' + esc(it.effect) + '">' + esc(it.name) + '</span>' + step + '<button class="mini" data-bx="' + esc(it.id) + '" title="Remove">×</button></div>';
   }).join('') || '<p class="note">Add rows with + or drag them here. The shot type is picked above.</p>';
-  const stats = STATS.map(s => { const t = L.totals[s.id]; if (!t || Math.abs(t.total - t.base) < 1e-6) return '';
-    const up = t.total > t.base, pct = Math.min(100, Math.abs(t.total / (t.base || 1)) * 50);
-    return '<div class="stat"><span>' + esc(s.name) + '</span><span><span class="note">' + round(t.base, 3) + ' →</span> <b class="' + (up ? 'up' : 'down') + '">' + round(t.total, 3) + '</b></span><div class="bar"><i style="width:' + pct + '%"></i></div></div>'; }).join('')
-    || '<p class="note">No stat changes yet.</p>';
+  const stats = statsHtml(L.totals, null);
   const bolt = '<p class="note">Bolt: ' + round(L.size.w, 3) + ' × ' + round(L.size.l, 3) + ' · ' + round(L.rate, 2) + ' shots/s · damage ' + round(L.damage, 2) + ' · speed ' + round(L.speed, 2) +
     (Object.keys(L.marks).length ? ' · marks: ' + Object.keys(L.marks).join(', ') : '') + '</p>';
-  const syn = sharedTags(ents.map(([it]) => it)).map(([t, names]) => '<div class="syn"><b>' + esc(t) + '</b>: ' + esc(names.join(', ')) + '</div>').join('') || '<p class="note">No shared tags yet.</p>';
+  const syn = sharedTags(ents.map(([it]) => it)).map(([t, names]) => '<div class="syn" data-tag="' + esc(t) + '" style="--tc:' + tagColor(t) + '"><span class="pips">' + SYNERGY_STEPS.map(s => '<i' + (names.length >= s ? ' class="on"' : '') + '></i>').join('') + '</span><b>' + esc(t) + '</b><span class="ct">' + names.length + '</span><div class="who">' + esc(names.join(', ')) + '</div></div>').join('') || '<p class="note">No shared tags yet.</p>';
   const rules = ents.filter(([it]) => it.kind !== 'StatLevelUp').map(([it, n]) => '<div class="rule"><b>' + esc(it.name) + (it.kind === 'Item' ? ' L' + n : '') + '</b>: ' + esc(it.effect) +
     (n > 1 && it.perLevel ? ' · per level ×' + (n - 1) + ': ' + esc(it.perLevel) : '') + (it.kind === 'Active' ? ' · charge ' + it.charge : '') + '</div>').join('') || '<p class="note">Items, actives and consumables show their rules here.</p>';
-  $('#benchGrid').innerHTML = '<div><h3 style="margin-top:0">On the bench</h3>' + list + '</div><div><h3 style="margin-top:0">Stats</h3>' + stats + bolt + '</div><div><h3 style="margin-top:0">Synergies</h3>' + syn + '<h3>Rules</h3>' + rules + '</div>';
+  $('#benchGrid').innerHTML = '<div><h3 style="margin-top:0">On the bench</h3>' + list + '</div><div><h3 style="margin-top:0">Stats</h3><div id="bstats">' + stats + '</div>' + bolt + '</div><div><h3 style="margin-top:0">Synergies</h3>' + syn + '<h3>Rules</h3>' + rules + '</div>';
+  benchJuice(ents, L.totals);
   let ps = {}; try { ps = JSON.parse(localStorage.getItem(PRESETS) || '{}'); } catch(e){}
   $('#presetSel').innerHTML = '<option value="">Presets…</option>' + Object.keys(ps).sort().map(k => '<option>' + esc(k) + '</option>').join('');
 }
@@ -754,7 +789,7 @@ function randomBuild(){
   const n = 3 + Math.floor(Math.random() * 4);
   for (let k = 0; k < n && pool.length; k++){ const it = pick(pool); const e = bench.entries.find(e => e.id === it.id); if (e) e.n++; else bench.entries.push({ id:it.id, n:1 }); }
   const act = items.filter(i => i.kind === 'Active'); if (act.length) bench.entries.push({ id:pick(act).id, n:1 });
-  mode = 'bench'; save(); render('all');
+  mode = 'bench'; save(); render('all'); spinCards();
 }
 
 /* ---------- item card ---------- */
@@ -808,6 +843,100 @@ function onSaved(){
   fresh.forEach(i => savedOnce.add(i.id));
   if (fresh.some(i => i.id === sel) && view === 'card' && !reduced()){ const s = $('#icard .sweep'); if (s){ s.classList.remove('go'); void s.offsetWidth; s.classList.add('go'); } }
 }
+
+/* ---------- bench juice ---------- */
+const pctOf = t => Math.min(100, Math.abs(t.total / (t.base || 1)) * 50);
+function tagColor(tag){ let h = 0; for (const ch of tag) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return TAG_COLORS[h % TAG_COLORS.length]; }
+/** Stat rows that differ from base (now or in the preview `P`); a preview shows "→ value" and a hatched bar in green or red. */
+function statsHtml(T, P){
+  const rows = STATS.map(s => {
+    const t = T[s.id], p = P && P[s.id]; if (!t) return '';
+    const moved = Math.abs(t.total - t.base) > 1e-6, pv = p && Math.abs(p.total - t.total) > 1e-6; if (!moved && !pv) return '';
+    const up = t.total >= t.base, pu = pv && p.total > t.total;
+    return '<div class="stat" data-stat="' + esc(s.id) + '"><span>' + esc(s.name) + '</span><span><span class="note">' + round(t.base, 3) + ' →</span> <b class="' + (moved ? (up ? 'up' : 'down') : '') + '">' + round(t.total, 3) + '</b>' +
+      (pv ? '<em class="pv ' + (pu ? 'up' : 'down') + '">' + (pu ? '▲ ' : '▼ ') + round(p.total, 3) + '</em>' : '') + '</span>' +
+      '<div class="bar"><i style="width:' + pctOf(t) + '%"></i>' + (pv ? '<span class="pvb" style="width:' + pctOf(p) + '%;--pc:' + (pu ? 'var(--green)' : 'var(--red)') + '"></span>' : '') + '</div></div>';
+  }).join('');
+  return rows || '<p class="note">No stat changes yet.</p>';
+}
+/** Digits of `to` roll from the digits of `from` (aligned right) like an odometer. */
+function rollNumber(el, from, to){
+  const a = String(round(to, 3)), b = String(round(from, 3)).padStart(a.length, ' ');
+  el.innerHTML = '<span class="roll">' + [...a].map((ch, i) => /\d/.test(ch) ? '<span class="dg"><span style="transform:translateY(' + (-(/\d/.test(b[i]) ? +b[i] : 0) * 1.2) + 'em)">' + '0123456789'.split('').map(d => '<span>' + d + '</span>').join('') + '</span></span>' : '<span>' + ch + '</span>').join('') + '</span>';
+  el.style.setProperty('--roll', ROLL_MS + 'ms');
+  requestAnimationFrame(() => requestAnimationFrame(() => el.querySelectorAll('.dg>span').forEach((s, k) => { const d = [...a].filter(c => /\d/.test(c))[k]; s.style.transform = 'translateY(' + (-d * 1.2) + 'em)'; })));
+}
+const boop = el => el && !reduced() && el.animate([{ transform:'scale(1)' }, { transform:'scale(' + BOOP_SCALE + ')' }, { transform:'scale(1)' }], { duration:BOOP_MS, easing:'cubic-bezier(.3,1.6,.5,1)' });
+/** After a bench render: rolls, diff badges and ghost bars for stats that moved; boops for counts that changed; the centre cards and beams. */
+function benchJuice(ents, T){
+  const counts = Object.fromEntries(ents.map(([it, n]) => [it.id, n]));
+  renderBenchCards(ents);
+  if (lastTotals && !reduced()) for (const el of document.querySelectorAll('#bstats .stat[data-stat]')){
+    const id = el.dataset.stat, now = T[id].total, was = lastTotals[id] != null ? lastTotals[id] : T[id].base;
+    if (Math.abs(now - was) < 1e-9) continue;
+    rollNumber(el.querySelector('b'), was, now);
+    const up = now > was, d = document.createElement('em'); d.className = 'dif ' + (up ? 'up' : 'down'); d.textContent = (up ? '▲ +' : '▼ ') + round(now - was, 3);
+    el.children[1].append(d); setTimeout(() => { d.style.opacity = 0; setTimeout(() => d.remove(), 400); }, DIFF_MS);
+    const g = document.createElement('span'); g.className = 'gh'; g.style.width = pctOf({ total:was, base:T[id].base }) + '%'; g.style.setProperty('--ghost', GHOST_MS + 'ms');
+    el.querySelector('.bar').append(g); requestAnimationFrame(() => requestAnimationFrame(() => g.style.opacity = 0)); setTimeout(() => g.remove(), GHOST_MS + 100);
+  }
+  if (lastCounts) for (const id in counts) if (counts[id] !== lastCounts[id]){
+    boop(document.querySelector('#benchGrid .ent[data-id="' + CSS.escape(id) + '"] .n'));
+    boop(document.querySelector('#bcards .bcard[data-id="' + CSS.escape(id) + '"]' + (lastCounts[id] ? ' .badge' : '')));
+  }
+  lastTotals = Object.fromEntries(Object.entries(T).map(([k, v]) => [k, v.total])); lastCounts = counts;
+}
+/** Small cards for the bench in the centre (card view, Bench mode), with a stack badge. */
+function renderBenchCards(ents){
+  $('#cards').classList.toggle('bench', mode === 'bench');
+  $('#bcards').innerHTML = ents.length ? ents.map(([it, n]) => {
+    const kd = KIND[it.kind], shine = TIER_SHINE[it.tier || ''] || 'none';
+    const label = it.kind === 'StatLevelUp' ? '×' + n : it.kind === 'Item' || it.kind === 'ShotType' ? 'L' + n : '';
+    return '<div class="bcard t-' + (shine === 'beam' ? 'rare' : shine === 'soft' ? 'standard' : 'plain') + '" data-id="' + esc(it.id) + '" style="--kc:' + kd.c + ';--vc:' + ((it.visual && it.visual.color) || '#e8e2d0') + ';--bw:' + BENCH_CARD_W + 'px">' +
+      '<div class="band"></div><div class="emb"></div><div class="nm">' + esc(it.name) + '</div>' + (label && (n > 1 || it.kind === 'StatLevelUp') ? '<span class="badge">' + label + '</span>' : '') + '</div>';
+  }).join('') : '<p class="note">The bench is empty. Add rows with + or drag them here.</p>';
+  requestAnimationFrame(drawBeams);
+}
+/** Flowing beams between bench cards that share a synergy tag (one colour per tag). */
+function drawBeams(){
+  const svg = $('#beams'); svg.innerHTML = '';
+  if (view !== 'card' || mode !== 'bench') return;
+  const box = $('#bwrap').getBoundingClientRect(), by = {};
+  for (const [it] of benchEntries()) for (const tg of new Set(it.tags)) (by[tg] = by[tg] || []).push(it.id);
+  svg.style.setProperty('--beam-ms', BEAM_MS + 'ms');
+  let k = 0;
+  for (const [tg, ids] of Object.entries(by)){
+    if (ids.length < 2) continue;
+    const pts = ids.map(id => document.querySelector('#bcards .bcard[data-id="' + CSS.escape(id) + '"]')).filter(Boolean).map(el => { const b = el.getBoundingClientRect(); return [b.left + b.width / 2 - box.left, b.top + 22 - box.top]; });
+    const col = tagColor(tg), lift = 26 + 12 * (k++ % 3);
+    let d = ''; for (let i = 1; i < pts.length; i++){ const [x1, y1] = pts[i - 1], [x2, y2] = pts[i]; d += 'M' + x1 + ' ' + y1 + ' C' + x1 + ' ' + (y1 - lift) + ' ' + x2 + ' ' + (y2 - lift) + ' ' + x2 + ' ' + y2 + ' '; }
+    svg.insertAdjacentHTML('beforeend', '<g data-tag="' + esc(tg) + '"><path d="' + d + '" fill="none" stroke="' + col + '" stroke-opacity=".25" stroke-width="4"/><path class="flow" d="' + d + '" fill="none" stroke="' + col + '" stroke-width="1.6" style="filter:drop-shadow(0 0 3px ' + col + ')"/></g>');
+  }
+}
+/** Random build: every bench card spins through item names like a reel, landing one after another. */
+function spinCards(){
+  if (view !== 'card' || reduced()) return;
+  const cards = [...document.querySelectorAll('#bcards .bcard')], pool = items.filter(i => i.kind !== 'ItemLevelUp');
+  cards.forEach((c, i) => {
+    const real = { nm:c.querySelector('.nm').textContent, kc:c.style.getPropertyValue('--kc'), vc:c.style.getPropertyValue('--vc') }, stop = performance.now() + SPIN_MS + i * SPIN_STAGGER_MS;
+    const tick = setInterval(() => {
+      if (performance.now() >= stop){ clearInterval(tick); c.querySelector('.nm').textContent = real.nm; c.style.setProperty('--kc', real.kc); c.style.setProperty('--vc', real.vc); c.style.filter = ''; boop(c); return; }
+      const r = pool[Math.floor(Math.random() * pool.length)]; c.querySelector('.nm').textContent = r.name; c.style.setProperty('--kc', KIND[r.kind].c); c.style.setProperty('--vc', (r.visual && r.visual.color) || '#e8e2d0'); c.style.filter = 'blur(.6px)';
+    }, 70);
+  });
+}
+/** Hovering a list row's + previews what adding it would do to the bench stats (green up, red down). */
+function previewAdd(id){
+  const it = items.find(i => i.id === id); if (!it || it.kind === 'ItemLevelUp') return;
+  const keep = clone(bench);
+  if (it.kind === 'ShotType') bench.shot = it.asset;
+  else { const one = it.kind === 'Active' || it.kind === 'Consumable';
+    if (one) bench.entries = bench.entries.filter(e => { const o = items.find(i => i.id === e.id); return !o || o.kind !== it.kind || o.id === it.id; });
+    const e = bench.entries.find(e => e.id === id); if (e && !one) e.n++; else if (!e) bench.entries.push({ id, n:1 }); }
+  const P = lookFor(bench.shot, benchEntries()).totals; bench = keep;
+  $('#bstats').innerHTML = statsHtml(lookFor(bench.shot, benchEntries()).totals, P);
+}
+function endPreview(){ const el = $('#bstats'); if (el) el.innerHTML = statsHtml(lookFor(bench.shot, benchEntries()).totals, null); }
 
 /* ---------- view sync ---------- */
 function syncView(){
@@ -914,10 +1043,15 @@ $('#benchCopy').addEventListener('click', () => {
   const t = 'Shot: ' + bench.shot.replace('SO_Shot_', '') + '\n' + benchEntries().map(([it, n]) => '- ' + it.name + (n > 1 ? ' ×' + n : '')).join('\n');
   if (navigator.clipboard) navigator.clipboard.writeText(t).then(() => toast('Build copied'), () => toast('Copy blocked'));
 });
-$('#view3d').addEventListener('click', () => setView(view === '3d' ? 'card' : '3d'));
+$('#view3d').addEventListener('click', () => { setView(view === '3d' ? 'card' : '3d'); requestAnimationFrame(drawBeams); });
+$('#rows').addEventListener('pointerover', e => { const b = e.target.closest('[data-bench]'); if (b) previewAdd(b.dataset.bench); });
+$('#rows').addEventListener('pointerout', e => { const b = e.target.closest('[data-bench]'); if (b && !b.contains(e.relatedTarget)) endPreview(); });
+$('#benchGrid').addEventListener('pointerover', e => { const s = e.target.closest('.syn[data-tag]'); const svg = $('#beams'); if (s){ svg.dataset.hl = s.dataset.tag; svg.querySelectorAll('g').forEach(g => g.classList.toggle('hl', g.dataset.tag === s.dataset.tag)); } else delete svg.dataset.hl; });
+$('#benchGrid').addEventListener('pointerleave', () => delete $('#beams').dataset.hl);
+new ResizeObserver(() => drawBeams()).observe($('#cards'));
 window.addEventListener('message', e => { if (e.source === parent && e.data && e.data.type === 'forge:saved') onSaved(); });
-$('#modeItem').addEventListener('click', () => { mode = 'item'; syncView(); });
-$('#modeBench').addEventListener('click', () => { mode = 'bench'; syncView(); });
+$('#modeItem').addEventListener('click', () => { mode = 'item'; syncView(); renderBenchCards(benchEntries()); });
+$('#modeBench').addEventListener('click', () => { mode = 'bench'; syncView(); renderBenchCards(benchEntries()); });
 $('#anim').addEventListener('change', e => V.playAnim && V.playAnim(e.target.value));
 $('#camGame').addEventListener('click', () => V.camGame && V.camGame());
 $('#camOrbit').addEventListener('click', () => V.camOrbit && V.camOrbit());
