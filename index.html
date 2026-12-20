@@ -24,6 +24,7 @@
 
 <div class="layout">
   <nav class="sidebar" id="sidebar" aria-label="Editors">
+    <button type="button" class="collapse" id="sidebarToggle" aria-expanded="true" title="Hide the tools list">&#x2039;</button>
     <h2>Content</h2>
     <ul id="typeList"></ul>
     <h2>Review</h2>
@@ -48,9 +49,12 @@
   </main>
 
   <aside class="panel" id="panel" hidden>
-    <div class="tabs" role="tablist">
-      <button type="button" role="tab" data-tab="errors" class="active">Errors <span id="errorCount">0</span></button>
-      <button type="button" role="tab" data-tab="changes">Changes <span id="changeCount">0</span></button>
+    <div class="panelhead">
+      <div class="tabs" role="tablist">
+        <button type="button" role="tab" data-tab="errors" class="active">Errors <span id="errorCount">0</span></button>
+        <button type="button" role="tab" data-tab="changes">Changes <span id="changeCount">0</span></button>
+      </div>
+      <button type="button" class="collapse" id="panelToggle" aria-expanded="true" title="Hide Errors and Changes">&#x203a;</button>
     </div>
     <ol id="errorList" class="list"></ol>
     <ol id="changeList" class="list" hidden></ol>

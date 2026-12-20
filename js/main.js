@@ -9,8 +9,10 @@ import { board } from './board.js';
 import { validateAll, resetValidation } from './validate.js';
 import { hasEditor, showEditor, hideEditors, clearEditors, listenToEditors, notifySaved } from './editors.js';
 import { toast as juiceToast, startJuice } from './juice.js';
+import { startLayout } from './layout.js';
 
 startJuice();
+startLayout();
 
 const $ = id => document.getElementById(id);
 /** Makes an element with properties and children. */

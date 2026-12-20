@@ -56,3 +56,24 @@ dialog menu{display:flex;justify-content:flex-end;gap:8px;padding:0;margin:12px 
 .flag{display:inline-block;margin:6px 0 0;font-size:11px;padding:2px 8px;border-radius:99px;background:#221f35;color:var(--violet)}.flag.warn{color:var(--red)}
 .cardbuttons{display:flex;gap:8px;margin-top:10px}.cardbuttons button{padding:4px 10px;font-size:13px}
 .editor{position:relative;overflow:hidden}.editorframe{border:0;width:100%;height:100%;display:block;background:var(--bg)}.editorframe[hidden]{display:none}
+/* Collapsible columns (js/layout.js): the tools list and the Errors / Changes panel fold into 40px rails. */
+.layout{grid-template-columns:auto 1fr auto}
+.sidebar{width:220px;transition:width .18s ease,padding .18s ease}
+.panel{transition:width .18s ease}
+.collapse{flex:none;width:28px;height:28px;padding:0;line-height:1;font-size:18px;color:var(--dim);background:none;border-color:transparent}
+.collapse:hover{color:var(--gold)}
+.sidebar>.collapse{display:block;margin:0 0 0 auto}
+.panelhead{display:flex;align-items:stretch;border-bottom:1px solid var(--line)}
+.panelhead .tabs{flex:1;border-bottom:0}.panelhead>.collapse{align-self:center;margin:0 4px}
+.layout.side-collapsed .sidebar{width:40px;padding:8px 6px;overflow:hidden;cursor:pointer}
+.layout.side-collapsed .sidebar>:not(.collapse){display:none}
+.layout.side-collapsed .sidebar>.collapse{margin:0}
+.layout.panel-collapsed .panel{width:40px}
+.layout.panel-collapsed .list{display:none}
+.layout.panel-collapsed .panelhead{flex-direction:column-reverse;border-bottom:0}
+.layout.panel-collapsed .panelhead>.collapse{margin:8px auto}
+.layout.panel-collapsed .tabs{flex-direction:column;flex:none}
+.layout.panel-collapsed .tabs button{writing-mode:vertical-rl;padding:12px 0;box-shadow:none}
+.layout.panel-collapsed .tabs button.active{color:var(--dim)}
+.layout.panel-collapsed .tabs button.has{color:var(--red)}
+@media (prefers-reduced-motion:reduce){.sidebar,.panel{transition:none}}
