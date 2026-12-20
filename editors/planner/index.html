@@ -60,6 +60,14 @@ aside,#editor{overflow:auto;padding:12px;border-right:1px solid var(--line)}
 #map{width:100%;height:100%;max-height:100%;user-select:none;touch-action:none}
 #maptitle{position:absolute;top:8px;left:12px;font-size:15px;font-weight:600;pointer-events:none}
 #maptitle span{color:var(--dim);font-weight:400;margin-left:8px}
+/* juice: hover glow lights a star's links; everything else dims */
+#map .star,#map .ln{transition:filter .16s ease}
+#map .dim{filter:opacity(var(--hoverDim,.45))}
+#map .ln.hl{filter:drop-shadow(0 0 var(--hoverGlow,6px) #f5d77a)}
+#map .star.hl{filter:drop-shadow(0 0 var(--hoverGlow,6px) #fff6d8)}
+@keyframes lyIn{from{opacity:0}to{opacity:1}}
+#modeSweep{position:absolute;left:0;right:0;top:0;height:3px;background:linear-gradient(90deg,transparent,#4fd6d0,transparent);pointer-events:none;opacity:0;box-shadow:0 0 18px #4fd6d0}
+#modePill{position:absolute;top:40px;left:50%;transform:translateX(-50%);padding:4px 12px;border:1px solid #4fd6d0;border-radius:999px;color:#4fd6d0;font-size:13px;letter-spacing:.14em;background:#0c0a14cc;pointer-events:none;opacity:0}
 #hintbar{color:var(--faint);font-size:11.5px}
 .kbd{display:inline-block;border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 4px;font-size:11px;color:var(--dim)}
 #legend{display:flex;gap:14px;flex-wrap:wrap;color:var(--dim);font-size:11.5px;align-items:center}
@@ -142,7 +150,7 @@ table.stats th{color:var(--dim);font-weight:500}
       <label class="small muted"><input type="checkbox" id="tGates" checked> gate dials</label>
       <label class="small muted"><input type="checkbox" id="tSecret" checked> count secret lines</label>
     </div>
-    <div id="mapwrap"><div id="maptitle"></div><svg id="map" viewBox="0 0 1000 1000" preserveAspectRatio="xMidYMid meet"></svg></div>
+    <div id="mapwrap"><div id="maptitle"></div><div id="modeSweep"></div><div id="modePill"></div><svg id="map" viewBox="0 0 1000 1000" preserveAspectRatio="xMidYMid meet"></svg></div>
     <div id="legend"></div>
     <div id="hintbar"></div>
   </section>
@@ -248,6 +256,18 @@ const LSTYLE = {
   Secret:{c:'#b48cff',w:2.4,d:'2 7',o:.95}, Decor:{c:'#8a82a3',w:1.4,d:'',o:.3}
 };
 const GATE_MIN_APART = 70, ROUTE_CAP = 2000;
+/* juice settings (field spec in the game repo, Docs/Decisions/Workflow.md 2026-12-20) */
+const JUICE = {
+  starMinR:5, starMaxR:11, magBright:1, magDim:5, lineGold:'#d9b968',
+  hoverGlow:6, hoverDim:.45, layerStagger:40, layerFade:220, modeFlash:360,
+};
+LSTYLE.Main.c = JUICE.lineGold;
+const RM = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : { matches:false };
+const reduced = () => RM.matches;
+/** Level star radius from its magnitude: bright stars are big, dim ones small. */
+const magR = m => { const u = clamp(((m == null ? 3 : m) - JUICE.magBright) / (JUICE.magDim - JUICE.magBright), 0, 1); return JUICE.starMaxR - (JUICE.starMaxR - JUICE.starMinR) * u; };
+document.documentElement.style.setProperty('--hoverGlow', JUICE.hoverGlow + 'px');
+document.documentElement.style.setProperty('--hoverDim', JUICE.hoverDim);
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -566,7 +586,7 @@ function range(arr, f){ if (!arr.length) return '–'; let a = Infinity, b = -In
 const X = x => x * 1000, Y = y => (1 - y) * 1000;
 function starSvg(c, i, p, opts){
   const s = c.stars[i], k = KIND[s.kind], big = s.kind !== 'Level';
-  const r = s.kind === 'Boss' ? 24 : big ? 17 : 6 + clamp(3 - (s.mag || 3), 0, 4) * .9;
+  const r = s.kind === 'Boss' ? 24 : big ? 17 : magR(s.mag);
   let g = '<g class="star" data-star="' + i + '" transform="translate(' + X(p[0]).toFixed(1) + ',' + Y(p[1]).toFixed(1) + ')" style="cursor:pointer">';
   g += '<circle r="' + (r + 12) + '" fill="transparent"/>';
   if (opts.sel) g += '<circle r="' + (r + 9) + '" fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="4 4"/>';
@@ -577,8 +597,9 @@ function starSvg(c, i, p, opts){
     g += '<circle r="' + r + '" fill="#15111f" stroke="' + pc + '" stroke-width="2.5" stroke-dasharray="5 3"/>' + pairShape(s.portal | 0, r * .58, pc); }
   else if (big){ g += '<circle r="' + r + '" fill="#15111f" stroke="' + k.c + '" stroke-width="2.5"/>';
     g += '<text y="' + (r*.36).toFixed(1) + '" text-anchor="middle" font-size="' + (r*1.05).toFixed(1) + '" font-weight="700" fill="' + k.c + '" font-family="ui-monospace,Consolas,monospace">' + k.l + '</text>'; }
-  else g += '<circle r="' + r.toFixed(1) + '" fill="' + k.c + '"/>';
-  if (opts.label) g += '<text x="' + (r + 7) + '" y="4" font-size="17" fill="#9a93ad">' + esc(s.label) + '</text>';
+  else { if (r > (JUICE.starMinR + JUICE.starMaxR) / 2) g += '<circle r="' + (r * 1.9).toFixed(1) + '" fill="' + k.c + '" opacity=".14"/>';
+    g += '<circle r="' + r.toFixed(1) + '" fill="' + k.c + '"/>'; }
+  if (opts.label) g += '<text class="lbl" x="' + (r + 7) + '" y="4" font-size="17" fill="#9a93ad">' + esc(s.label) + '</text>';
   return g + '</g>';
 }
 /* ---------- views: constellation (sky) and flight (heading at a star points up) ---------- */
@@ -627,7 +648,7 @@ function lerpCam(a, b, e){
   // zoom eases in log space so zooming in and out feel even
   return { cx:a.cx + (b.cx - a.cx)*e, cy:a.cy + (b.cy - a.cy)*e, th:a.th + dt*e, k:Math.exp(Math.log(a.k) + (Math.log(b.k) - Math.log(a.k))*e), ay:a.ay + (b.ay - a.ay)*e, z:a.z + (b.z - a.z)*e };
 }
-function setViewMode(m){ viewMode = m; renderMap(); renderViewButtons(); }
+function setViewMode(m){ if (m !== viewMode) modeSweep(m); viewMode = m; renderMap(); renderViewButtons(); }
 function renderViewButtons(){ $('#vSky').classList.toggle('on', viewMode === 'sky'); $('#vFlight').classList.toggle('on', viewMode === 'flight'); }
 function renderMap(){
   const c = cfg(); if (!c){ drawMap(); return; }
@@ -679,7 +700,7 @@ function drawMap(){
     }
     s += '</g>';
   });
-  if (showGates && A.forks) for (const f of A.forks){ if (f.type !== 'gate' || alphaStar(f.star) < 1) continue; s += gateDial(pos[f.star], f, 34, true); }
+  if (showGates && A.forks) for (const f of A.forks){ if (f.type !== 'gate' || alphaStar(f.star) < 1) continue; s += '<g class="gdial">' + gateDial(pos[f.star], f, 34, true) + '</g>'; }
   if (viewMode === 'flight' && c.stars.length){ const pp = pos[flightPivot(c)], px = X(pp[0]), py = Y(pp[1]);
     s += '<g pointer-events="none" opacity=".75"><line x1="' + px + '" y1="' + (py - 40) + '" x2="' + px + '" y2="' + (py - 78) + '" stroke="#4fd6d0" stroke-width="2" stroke-dasharray="4 4"/><polygon points="' + px + ',' + (py - 90) + ' ' + (px - 7) + ',' + (py - 76) + ' ' + (px + 7) + ',' + (py - 76) + '" fill="#4fd6d0"/><text x="' + px + '" y="' + (py - 96) + '" text-anchor="middle" font-size="14" fill="#4fd6d0">forward</text></g>'; }
   // portal pairs: dotted arc in the pair colour (not a route line)
@@ -692,6 +713,42 @@ function drawMap(){
     s += '<polygon points="7,0 -6,-5.5 -6,5.5" transform="translate(' + hx.toFixed(1) + ',' + hy.toFixed(1) + ') rotate(' + ang.toFixed(1) + ')" fill="' + pairColor(st.portal | 0) + '" opacity="' + (.85 * Math.min(alphaStar(m[0]), alphaStar(m[1]))).toFixed(2) + '" pointer-events="none"/>'; });
   c.stars.forEach((st,i) => { const al = alphaStar(i); if (al < 1) s += '<g opacity="' + al.toFixed(3) + '">'; s += starSvg(c, i, pos[i], { sel: sel && sel.t === 'star' && sel.i === i, start: i === c.start, label: showLabels, route: routeStars.has(i), linkFrom: linkFrom === i }); if (al < 1) s += '</g>'; });
   svg.innerHTML = s;
+  applyHover();
+  if (layerIn){ fadeLayer(layerIn, true); layerIn = null; }
+}
+/* ---------- juice: hover glow, layer fades, mode sweep ---------- */
+let hoverStar = null, layerIn = null;
+/** Lights the hovered star, its lines and the stars they reach; dims the rest (classes only, no redraw). */
+function applyHover(){
+  const svg = $('#map'), c = cfg(), h = hoverStar;
+  if (!c || h === null || !c.stars[h]){ svg.querySelectorAll('.dim,.hl').forEach(e => e.classList.remove('dim', 'hl')); return; }
+  const near = new Set([h]), lines = new Set();
+  c.lines.forEach((l, i) => { if (l.a === h || l.b === h){ lines.add(i); near.add(l.a); near.add(l.b); } });
+  svg.querySelectorAll('.star').forEach(e => { const i = +e.dataset.star; e.classList.toggle('hl', i === h); e.classList.toggle('dim', !near.has(i)); });
+  svg.querySelectorAll('.ln').forEach(e => { const i = +e.dataset.line; e.classList.toggle('hl', lines.has(i)); e.classList.toggle('dim', !lines.has(i)); });
+}
+function setHover(i){ if (i === hoverStar) return; hoverStar = i; applyHover(); }
+/** Fades one map layer (".lbl" labels or ".gdial" gate dials) in or out, item by item; done() runs after a fade out. */
+function fadeLayer(cls, on, done){
+  const els = [...$('#map').querySelectorAll('.' + cls)];
+  if (reduced() || !els.length){ if (done) done(); return; }
+  const step = Math.min(JUICE.layerStagger, 500 / els.length);
+  let last = null;
+  els.forEach((e, i) => { last = e.animate([{ opacity: on ? 0 : 1 }, { opacity: on ? 1 : 0 }], { duration: JUICE.layerFade, delay: i * step, easing: 'ease-out', fill: 'both' }); });
+  if (on) last.onfinish = () => els.forEach(e => e.getAnimations().forEach(a => a.cancel()));
+  else if (done) last.onfinish = done;
+}
+function toggleLayer(cls, on, apply){
+  if (on){ apply(); layerIn = cls; renderMap(); }
+  else fadeLayer(cls, false, () => { apply(); renderMap(); });
+}
+/** Mode change: a scan line sweeps the map and the new mode's name shows briefly. */
+function modeSweep(m){
+  if (reduced()) return;
+  const sw = $('#modeSweep'), pill = $('#modePill'), H = $('#mapwrap').clientHeight;
+  pill.textContent = m === 'flight' ? 'FLIGHT VIEW' : 'CONSTELLATION VIEW';
+  sw.animate([{ transform:'translateY(0)', opacity:1 }, { transform:'translateY(' + H + 'px)', opacity:.2 }], { duration: JUICE.modeFlash, easing:'cubic-bezier(.4,0,.2,1)' });
+  pill.animate([{ opacity:0, transform:'translate(-50%,-6px)' }, { opacity:1, transform:'translate(-50%,0)', offset:.25 }, { opacity:1, transform:'translate(-50%,0)', offset:.7 }, { opacity:0, transform:'translate(-50%,0)' }], { duration: JUICE.modeFlash * 3.5 });
 }
 function gateDial(p, f, R, onMap){
   const cx = onMap ? X(p[0]) : R + 6, cy = onMap ? Y(p[1]) : R + 6;
@@ -1053,13 +1110,14 @@ $('#map').addEventListener('pointerdown', e => {
   sel = null; render();
 });
 $('#map').addEventListener('pointermove', e => {
-  if (!drag) return; const c = cfg(), p = svgPoint(e);
+  if (!drag){ const st = e.target.closest('[data-star]'); setHover(st ? +st.dataset.star : null); return; } const c = cfg(), p = svgPoint(e);
   if (!drag.moved && Math.hypot(p[0] - drag.start[0], p[1] - drag.start[1]) < .008) return;
   if (!drag.moved){ drag.moved = true; undoStack.push(drag.snap); redoStack.length = 0; }
   const {base} = layout(c), s = c.stars[drag.i], q = frozenView ? frozenView.inv(p) : p;
   s.dx = clamp(q[0], .02, .98) - base[drag.i][0]; s.dy = clamp(q[1], .02, .98) - base[drag.i][1];
   renderLive();
 });
+$('#map').addEventListener('pointerleave', () => { if (!drag) setHover(null); });
 $('#map').addEventListener('pointerup', e => {
   if (!drag) return; const d = drag; drag = null; frozenView = null;
   if (d.moved){ save(); render(); } else { sel = { t:'star', i:d.i }; render(); }
@@ -1102,8 +1160,8 @@ $('#tAutoEnds').onclick = () => { if (cfg()) mutate(() => autoRoute(cfg(), true)
 $('#tKinds').onclick = () => { if (cfg()) mutate(() => suggestKinds(cfg())); };
 $('#vSky').onclick = () => setViewMode('sky');
 $('#vFlight').onclick = () => setViewMode('flight');
-$('#tLabels').onchange = e => { showLabels = e.target.checked; renderMap(); };
-$('#tGates').onchange = e => { showGates = e.target.checked; renderMap(); };
+$('#tLabels').onchange = e => { const on = e.target.checked; toggleLayer('lbl', on, () => showLabels = on); };
+$('#tGates').onchange = e => { const on = e.target.checked; toggleLayer('gdial', on, () => showGates = on); };
 $('#tSecret').onchange = e => { countSecret = e.target.checked; render(); };
 $('#libSearch').oninput = renderLibrary; $('#libSort').onchange = renderLibrary; $('#libHideUsed').onchange = renderLibrary;
 
