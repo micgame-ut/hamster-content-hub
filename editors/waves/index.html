@@ -79,6 +79,18 @@ table.ent input[type=number]{width:58px}
 .chk li.info:before{content:"•";color:var(--dim)}
 .chk li.ok{cursor:default}.chk li.ok:before{content:"✔";color:var(--green)}
 .muted{color:var(--faint)}
+#tab-phases{grid-template-columns:1fr}
+.phase{max-width:1100px}
+.phase h2{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.phase h2 .theme{color:var(--faint);font-weight:400;font-size:12px}
+.phase h2 .sp{flex:1}
+.crow{display:grid;grid-template-columns:190px 1fr auto;gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--line)}
+.crow .cn{font-weight:600}.crow .ca{color:var(--faint);font-size:11px;display:block;font-weight:400}
+.chips{display:flex;gap:5px;flex-wrap:wrap;align-items:center}
+.chip{display:inline-flex;gap:4px;align-items:center;background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:2px 4px 2px 9px;font-size:12px}
+.chip .w{color:var(--gold);font-size:11px}
+.chip button{padding:0 5px;border:0;background:none;color:var(--faint);cursor:pointer}.chip button:hover{color:var(--red)}
+.nopool{color:var(--amber);font-size:12px}
 svg text{fill:var(--faint);font-size:8px;font-family:system-ui,sans-serif}
 #polar text{font-size:5.5px}
 .piece{cursor:pointer}
@@ -101,6 +113,7 @@ svg text{fill:var(--faint);font-size:8px;font-family:system-ui,sans-serif}
   <button data-tab="patterns" class="on">Patterns</button>
   <button data-tab="bundles">Bundles</button>
   <button data-tab="pools">Pools</button>
+  <button data-tab="phases" title="Every phase of the route plan, its constellations and their pools">Phases</button>
   <span class="sp"></span>
   <span id="counts"></span>
   <button id="undo" title="Undo (Ctrl+Z)" disabled>Undo</button>
@@ -167,6 +180,11 @@ svg text{fill:var(--faint);font-size:8px;font-family:system-ui,sans-serif}
   <section id="lform" style="grid-column:span 2"></section>
 </main>
 
+<!-- Phases -->
+<main id="tab-phases" class="hidden">
+  <section id="phasesHost"></section>
+</main>
+
 <div id="sparks"></div>
 <div id="etoast" role="status"><span id="etoasttext"></span><button id="etoastundo" type="button">Undo</button></div>
 <script>
@@ -200,6 +218,7 @@ let savedNew = new Set();                          // new patterns (no Unity ass
 let hoverAt = new Map();                           // piece index -> last hover sparkle time
 
 let data = null, cat = null;
+let plan = []; // the route plan's phases (live, from the hub's context): [{ phase, theme, constellations:[{ name, alias }] }]
 let tab = 'patterns', pi = 0, bi = 0, li = 0;
 let sel = new Set();
 let tool = 'select', placeKind = 'linear';
@@ -734,6 +753,11 @@ function problems() {
     for (const e of l.bundles || []) if (!data.bundles.some(b => b.id === e.bundle)) out.push(['err', `Pool ${l.constellation || 'fallback'} uses missing bundle "${e.bundle}"`, () => go('pools', i)]);
   });
   if (!data.pools.some(l => l.constellation === '')) out.push(['warn', 'No fallback pool (empty constellation)', () => go('pools', 0)]);
+  if (plan.length) {
+    const known = new Set(planCons().map(c => c.alias.toLowerCase()));
+    data.pools.forEach((l, i) => { if (l.constellation && !known.has(l.constellation.toLowerCase())) out.push(['warn', `Pool ${l.constellation} is not a constellation in the route plan`, () => go('pools', i)]); });
+    for (const c of planCons()) if (!poolOf(c.alias)) out.push(['warn', `${c.name} (${c.alias}, ${c.phase}) has no pool and uses the fallback`, () => { setTab('phases'); renderAll(); }]);
+  }
   return out;
 }
 function go(t, i, j) { setTab(t); if (t === 'patterns') { pi = i; sel = j === undefined ? new Set() : new Set([j]); fitView(); } else if (t === 'bundles') bi = i; else li = i; renderAll(); }
@@ -787,19 +811,77 @@ function renderPools() {
   const l = data.pools[li], f = $('lform');
   if (!l) { f.innerHTML = '<p class="muted">No pools yet. Press New.</p>'; return; }
   f.innerHTML = `<div class="card"><h2>Pool</h2>
-    <div class="row"><label>Constellation</label><input id="lcon" type="text" value="${esc(l.constellation)}" placeholder="empty = fallback" style="width:220px"><span class="hint">the constellation's alias, e.g. Lepus</span></div>
+    <div class="row"><label>Constellation</label>${poolPicker(l)}<span class="hint">picked from the route plan; the game matches its alias</span></div>
     <div class="row"><label>No-repeat</label><input id="lnr" type="number" min="0" step="1" value="${l.noRepeat ?? 0}"><span class="hint">bundles before one can come back</span></div>
     <div class="row"><span class="hint">${l.asset ? esc(l.asset.split('/').pop()) : 'new asset on import'}</span></div></div>
     <div class="card"><h2>Bundles in the pool</h2><table class="ent"><tr><th>Bundle</th><th>Weight</th><th></th></tr>
     ${(l.bundles || []).map((e, k) => `<tr><td><select data-e="${k}">${data.bundles.map(b => `<option value="${esc(b.id)}"${b.id === e.bundle ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}${data.bundles.some(b => b.id === e.bundle) ? '' : `<option selected value="${esc(e.bundle)}">? ${esc(e.bundle)}</option>`}</select></td>
       <td><input data-w="${k}" type="number" min="0" step="any" value="${e.weight}"></td><td><button data-del="${k}" class="danger">✕</button></td></tr>`).join('')}
     </table><div class="btns"><button id="ladd">Add bundle</button></div></div>`;
-  $('lcon').onchange = e => { const v = e.target.value.trim(); if (data.pools.some(x => x !== l && x.constellation === v)) { e.target.value = l.constellation; return; } edit(() => { l.constellation = v; }); };
+  $('lcon').onchange = e => { const v = e.target.value; if (data.pools.some(x => x !== l && x.constellation === v)) { e.target.value = l.constellation; return; } edit(() => { l.constellation = v; }); };
   $('lnr').onchange = e => edit(() => { l.noRepeat = Math.max(0, Math.round(+e.target.value || 0)); });
   f.querySelectorAll('[data-e]').forEach(s => s.onchange = () => edit(() => { l.bundles[+s.dataset.e].bundle = s.value; }));
   f.querySelectorAll('[data-w]').forEach(s => s.onchange = () => edit(() => { l.bundles[+s.dataset.w].weight = Math.max(0, +s.value || 0); }));
   f.querySelectorAll('[data-del]').forEach(x => x.onclick = () => edit(() => l.bundles.splice(+x.dataset.del, 1)));
   $('ladd').onclick = () => { if (!data.bundles.length) return; edit(() => { l.bundles = l.bundles || []; l.bundles.push({ bundle: data.bundles[0].id, weight: 1 }); }); };
+}
+
+// ---------- route plan and phases (the plan is the Constellation Planner's file; this page only reads it) ----------
+/** Takes the route plan's phases from the hub's context (routes = route_plan.json, unsaved edits included). */
+function readPlan(context) {
+  const r = context && context.routes;
+  plan = r && Array.isArray(r.game) ? r.game.map(ph => ({ phase: ph.phase || '', theme: ph.theme || '', constellations: (ph.constellations || []).filter(c => c.alias).map(c => ({ name: c.name || c.alias, alias: c.alias })) })) : [];
+}
+/** Every constellation in route order: [{ phase, name, alias }]. */
+function planCons() { const out = []; for (const ph of plan) for (const c of ph.constellations) out.push({ phase: ph.phase, name: c.name, alias: c.alias }); return out; }
+/** The pool for a constellation alias (case ignored, as the game matches it), or undefined. */
+function poolOf(alias) { const a = (alias || '').toLowerCase(); return data.pools.find(l => (l.constellation || '').toLowerCase() === a); }
+/** The pool's Constellation dropdown: one group per phase, pooled constellations greyed out, unknown names kept. */
+function poolPicker(l) {
+  const cur = l.constellation || '';
+  const opt = (v, text, taken) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}${taken && v !== cur ? ' disabled' : ''}>${esc(text)}</option>`;
+  let html = opt('', 'Fallback (no constellation)', data.pools.some(x => x !== l && !x.constellation));
+  for (const ph of plan) html += `<optgroup label="${esc(ph.phase)}">${ph.constellations.map(c => opt(c.alias, `${c.name} — ${c.alias}`, !!poolOf(c.alias))).join('')}</optgroup>`;
+  if (cur && !planCons().some(c => c.alias === cur)) html += `<optgroup label="Not in the route plan">${opt(cur, cur + ' (not in route plan)', false)}</optgroup>`;
+  if (!plan.length) html += '<optgroup label="Route plan not loaded"></optgroup>';
+  return `<select id="lcon" style="width:240px">${html}</select>`;
+}
+/** Creates an empty pool for a constellation (inside an edit) and returns it. */
+function makePool(alias) { const l = { constellation: alias, noRepeat: 1, bundles: [] }; data.pools.push(l); return l; }
+/** Adds a bundle to a pool once (inside an edit); true if it was added. */
+function addBundle(l, id) { l.bundles = l.bundles || []; if (l.bundles.some(e => e.bundle === id)) return false; l.bundles.push({ bundle: id, weight: 1 }); return true; }
+/** A bundle <select> with a first "label" option. */
+function bundleSelect(attr, label) { return `<select ${attr}><option value="">${esc(label)}</option>${data.bundles.map(b => `<option value="${esc(b.id)}">${esc(b.name)}</option>`).join('')}</select>`; }
+/** Opens the pool of a constellation in the Pools tab, creating it first if it has none. */
+function openPool(alias) {
+  let l = poolOf(alias);
+  if (!l) edit(() => { l = makePool(alias); });
+  li = data.pools.indexOf(l); setTab('pools'); renderAll();
+}
+/** Phases tab: every phase of the route plan, its constellations and their pools, with Apply to phase. */
+function renderPhases() {
+  const host = $('phasesHost');
+  if (!plan.length) { host.innerHTML = '<div class="card"><h2>Phases</h2><p class="muted">The route plan has not reached this editor yet. Open the Constellation routes once, or reload the branch.</p></div>'; return; }
+  const fb = poolOf('');
+  host.innerHTML = plan.map((ph, pIx) => `<div class="card phase"><h2>${esc(ph.phase)} <span class="theme">${esc(ph.theme)}</span><span class="sp"></span>
+      <span class="hint">Apply to phase</span>${bundleSelect(`data-apply="${pIx}"`, 'Add a bundle to every pool…')}</h2>
+    ${ph.constellations.map(c => { const l = poolOf(c.alias); return `<div class="crow">
+      <div class="cn">${esc(c.name)}<span class="ca">${esc(c.alias)}</span></div>
+      <div class="chips">${l ? (l.bundles || []).map((e, k) => { const b = data.bundles.find(x => x.id === e.bundle); return `<span class="chip">${esc(b ? b.name : e.bundle + ' (missing)')}<span class="w">×${e.weight}</span><button data-rm="${esc(c.alias)}|${k}" title="Remove from this pool">✕</button></span>`; }).join('') + bundleSelect(`data-add="${esc(c.alias)}"`, '+ bundle')
+        : `<span class="nopool">No pool: uses the fallback${fb ? ` (${(fb.bundles || []).length} bundles)` : ''}</span>`}</div>
+      <div class="btns">${l ? `<button data-edit="${esc(c.alias)}">Edit pool</button>` : `<button data-create="${esc(c.alias)}">Create pool</button>`}<button data-map="${esc(c.alias)}" title="Show this constellation in the Constellation Planner">Open in map</button></div>
+    </div>`; }).join('') || '<p class="muted">No constellations in this phase.</p>'}</div>`).join('');
+  host.querySelectorAll('[data-apply]').forEach(sel => sel.onchange = () => {
+    const id = sel.value, ph = plan[+sel.dataset.apply]; if (!id) return;
+    let added = 0;
+    edit(() => { for (const c of ph.constellations) if (addBundle(poolOf(c.alias) || makePool(c.alias), id)) added++; });
+    $('status').textContent = `Added to ${added} pool${added === 1 ? '' : 's'} in ${ph.phase}`;
+  });
+  host.querySelectorAll('[data-add]').forEach(sel => sel.onchange = () => { const id = sel.value; if (!id) return; edit(() => { addBundle(poolOf(sel.dataset.add), id); }); });
+  host.querySelectorAll('[data-rm]').forEach(x => x.onclick = () => { const [alias, k] = x.dataset.rm.split('|'); edit(() => { poolOf(alias).bundles.splice(+k, 1); }); });
+  host.querySelectorAll('[data-create]').forEach(x => x.onclick = () => { edit(() => { makePool(x.dataset.create); }); });
+  host.querySelectorAll('[data-edit]').forEach(x => x.onclick = () => openPool(x.dataset.edit));
+  host.querySelectorAll('[data-map]').forEach(x => x.onclick = () => parent.postMessage({ type: 'hub:open', target: 'routes', focus: { constellation: x.dataset.map } }, '*'));
 }
 
 // ---------- list buttons (delete asks by a second click: the sandbox has no dialogs) ----------
@@ -817,7 +899,7 @@ function bindLists() {
   $('bnew').onclick = () => edit(() => { data.bundles.push({ id: uniqueId('new-bundle', data.bundles), name: 'New Bundle', count: { min: 3, max: 4 }, gap: { min: 0.5, max: 1.5 }, clearPoints: 150, perfectBonus: 75, entries: [] }); bi = data.bundles.length - 1; });
   $('bdup').onclick = () => { const b = data.bundles[bi]; if (!b) return; edit(() => { const c = JSON.parse(JSON.stringify(b)); delete c.asset; c.name = b.name + ' Copy'; c.id = uniqueId(c.name, data.bundles); data.bundles.splice(bi + 1, 0, c); bi++; }); };
   armed($('bdel'), () => { const b = data.bundles[bi]; if (!b) return; setTimeout(() => undoToast(`Deleted bundle ${b.name}`)); edit(() => { for (const l of data.pools) l.bundles = (l.bundles || []).filter(e => e.bundle !== b.id); data.bundles.splice(bi, 1); clampIndexes(); }); });
-  $('lnew').onclick = () => edit(() => { let n = 1, name = 'NewConstellation'; while (data.pools.some(l => l.constellation === name)) name = 'NewConstellation' + ++n; data.pools.push({ constellation: name, noRepeat: 1, bundles: [] }); li = data.pools.length - 1; });
+  $('lnew').onclick = () => edit(() => { let n = 1, name = (planCons().find(c => !poolOf(c.alias)) || {}).alias || 'NewConstellation'; while (data.pools.some(l => l.constellation === name)) name = 'NewConstellation' + ++n; data.pools.push({ constellation: name, noRepeat: 1, bundles: [] }); li = data.pools.length - 1; });
   armed($('ldel'), () => { const l = data.pools[li]; if (!l) return; setTimeout(() => undoToast(`Deleted pool ${l.constellation || 'Fallback'}`)); edit(() => { data.pools.splice(li, 1); clampIndexes(); }); });
 }
 
@@ -961,7 +1043,7 @@ function onSaved() {
 }
 
 // ---------- shell ----------
-function setTab(t) { tab = t; document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === t)); for (const n of ['patterns', 'bundles', 'pools']) $('tab-' + n).classList.toggle('hidden', n !== t); }
+function setTab(t) { tab = t; document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === t)); for (const n of ['patterns', 'bundles', 'pools', 'phases']) $('tab-' + n).classList.toggle('hidden', n !== t); }
 function setTool(t) { tool = t; $('tselect').classList.toggle('on', t === 'select'); $('tplace').classList.toggle('on', t === 'place'); $('polar').style.cursor = $('strip').style.cursor = t === 'place' ? 'crosshair' : 'default'; }
 function renderAll() {
   if (!data) return;
@@ -969,7 +1051,7 @@ function renderAll() {
   $('vmin').value = view.dmin; $('vmax').value = view.dmax;
   if (play) togglePlay(false);
   if (tab === 'patterns') { renderPatternList(); renderPatternCard(); renderPalette(); renderInspector(); renderShapes(); renderPolar(); renderStrip(); renderEstimate(); renderChecks(); }
-  else if (tab === 'bundles') renderBundles(); else renderPools();
+  else if (tab === 'bundles') renderBundles(); else if (tab === 'phases') renderPhases(); else renderPools();
 }
 function onKey(ev) {
   if (!data) return;
@@ -995,7 +1077,10 @@ function onKey(ev) {
 window.addEventListener('message', ev => {
   if (ev.source !== parent || !ev.data) return; // sandboxed: the page has no origin of its own
   if (ev.data.type === 'waves:saved') { onSaved(); return; }
+  if (ev.data.type === 'waves:context') { readPlan(ev.data.context); if (data) renderAll(); return; }
+  if (ev.data.type === 'waves:focus') { const f = ev.data.focus || {}; if (data && typeof f.pool === 'string') openPool(f.pool); return; }
   if (ev.data.type !== 'waves:init') return;
+  readPlan(ev.data.context);
   const c = (ev.data.catalogs || {}).wave_pieces || ev.data.catalog;
   if (!c || !ev.data.data) { $('status').textContent = 'The hub sent no waves data or piece catalog.'; return; }
   cat = c; data = JSON.parse(JSON.stringify(ev.data.data));
