@@ -66,6 +66,9 @@ aside,#editor{overflow:auto;padding:12px;border-right:1px solid var(--line)}
 #map .ln.hl{filter:drop-shadow(0 0 var(--hoverGlow,6px) #f5d77a)}
 #map .star.hl{filter:drop-shadow(0 0 var(--hoverGlow,6px) #fff6d8)}
 @keyframes lyIn{from{opacity:0}to{opacity:1}}
+@keyframes drawOn{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+.route .seq span{display:inline-block;transition:transform .18s ease,text-shadow .18s ease}
+.route .seq span.lit{transform:scale(1.35);text-shadow:0 0 8px currentColor}
 #modeSweep{position:absolute;left:0;right:0;top:0;height:3px;background:linear-gradient(90deg,transparent,#4fd6d0,transparent);pointer-events:none;opacity:0;box-shadow:0 0 18px #4fd6d0}
 #modePill{position:absolute;top:40px;left:50%;transform:translateX(-50%);padding:4px 12px;border:1px solid #4fd6d0;border-radius:999px;color:#4fd6d0;font-size:13px;letter-spacing:.14em;background:#0c0a14cc;pointer-events:none;opacity:0}
 #hintbar{color:var(--faint);font-size:11.5px}
@@ -260,6 +263,8 @@ const GATE_MIN_APART = 70, ROUTE_CAP = 2000;
 const JUICE = {
   starMinR:5, starMaxR:11, magBright:1, magDim:5, lineGold:'#d9b968',
   hoverGlow:6, hoverDim:.45, layerStagger:40, layerFade:220, modeFlash:360,
+  drawSpeed:1.6, drawMaxMs:350, autoStagger:60,
+  cometColor:'#ffb347', cometSpeed:.5, cometTail:60, cometPause:180, visitRing:3,
 };
 LSTYLE.Main.c = JUICE.lineGold;
 const RM = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : { matches:false };
@@ -688,17 +693,19 @@ function drawMap(){
     s += '<g class="ln" data-line="' + i + '" style="cursor:pointer" opacity="' + alphaLine(l).toFixed(3) + '">';
     s += '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '" stroke="transparent" stroke-width="18"/>';
     if (isSel) s += '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '" stroke="#fff" stroke-width="' + (st.w + 6) + '" opacity=".35" stroke-linecap="round"/>';
-    s += '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '" stroke="' + st.c + '" stroke-width="' + st.w + '" stroke-dasharray="' + st.d + '" opacity="' + st.o + '" stroke-linecap="round"/>';
+    const dr = drawingStyle(i);
+    if (dr) s += '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '" stroke="' + st.c + '" stroke-width="' + st.w + '" pathLength="1" stroke-dasharray="1 1" opacity="' + st.o + '" stroke-linecap="round" style="' + dr.line + '"/><g style="' + dr.after + '">';
+    else s += '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '" stroke="' + st.c + '" stroke-width="' + st.w + '" stroke-dasharray="' + st.d + '" opacity="' + st.o + '" stroke-linecap="round"/><g>';
     if (l.kind !== 'Decor'){
       const mx = (x1 + x2)/2, my = (y1 + y2)/2, ang = Math.atan2(y2 - y1, x2 - x1) * 180 / Math.PI;
       if (l.both && l.kind !== 'Main'){
         for (const sgn of [1, -1]) s += '<polygon points="9,0 -6,-6.5 -6,6.5" fill="' + st.c + '" opacity="' + Math.min(1, st.o + .1) + '" transform="translate(' + mx.toFixed(1) + ',' + my.toFixed(1) + ') rotate(' + (ang + (sgn < 0 ? 180 : 0)).toFixed(1) + ') translate(9,0)"/>';
-        s += '</g>'; return;
+        s += '</g></g>'; return;
       }
       if (l.cont && l.kind !== 'Main') s += '<polygon points="9,0 -6,-6.5 -6,6.5" fill="' + st.c + '" transform="translate(' + mx.toFixed(1) + ',' + my.toFixed(1) + ') rotate(' + ang.toFixed(1) + ') translate(-11,0)"/>';
       s += '<polygon points="9,0 -6,-6.5 -6,6.5" fill="' + st.c + '" opacity="' + Math.min(1, st.o + .1) + '" transform="translate(' + mx.toFixed(1) + ',' + my.toFixed(1) + ') rotate(' + ang.toFixed(1) + ')"/>';
     }
-    s += '</g>';
+    s += '</g></g>';
   });
   if (showGates && A.forks) for (const f of A.forks){ if (f.type !== 'gate' || alphaStar(f.star) < 1) continue; s += '<g class="gdial">' + gateDial(pos[f.star], f, 34, true) + '</g>'; }
   if (viewMode === 'flight' && c.stars.length){ const pp = pos[flightPivot(c)], px = X(pp[0]), py = Y(pp[1]);
@@ -712,8 +719,9 @@ function drawMap(){
     const hx = .25*x1 + .5*mx + .25*x2, hy = .25*y1 + .5*my + .25*y2, ang = Math.atan2(y2 - y1, x2 - x1) * 180 / Math.PI;
     s += '<polygon points="7,0 -6,-5.5 -6,5.5" transform="translate(' + hx.toFixed(1) + ',' + hy.toFixed(1) + ') rotate(' + ang.toFixed(1) + ')" fill="' + pairColor(st.portal | 0) + '" opacity="' + (.85 * Math.min(alphaStar(m[0]), alphaStar(m[1]))).toFixed(2) + '" pointer-events="none"/>'; });
   c.stars.forEach((st,i) => { const al = alphaStar(i); if (al < 1) s += '<g opacity="' + al.toFixed(3) + '">'; s += starSvg(c, i, pos[i], { sel: sel && sel.t === 'star' && sel.i === i, start: i === c.start, label: showLabels, route: routeStars.has(i), linkFrom: linkFrom === i }); if (al < 1) s += '</g>'; });
-  svg.innerHTML = s;
+  svg.innerHTML = s + '<g id="comet" pointer-events="none"></g>';
   applyHover();
+  cometFrame();
   if (layerIn){ fadeLayer(layerIn, true); layerIn = null; }
 }
 /* ---------- juice: hover glow, layer fades, mode sweep ---------- */
@@ -726,6 +734,86 @@ function applyHover(){
   c.lines.forEach((l, i) => { if (l.a === h || l.b === h){ lines.add(i); near.add(l.a); near.add(l.b); } });
   svg.querySelectorAll('.star').forEach(e => { const i = +e.dataset.star; e.classList.toggle('hl', i === h); e.classList.toggle('dim', !near.has(i)); });
   svg.querySelectorAll('.ln').forEach(e => { const i = +e.dataset.line; e.classList.toggle('hl', lines.has(i)); e.classList.toggle('dim', !lines.has(i)); });
+}
+/* ---------- juice: lines draw themselves ---------- */
+const drawing = new Map(); // line index -> { t0 (ms), ms (duration) }
+/** Inline animation styles for a line still drawing itself, or null. Negative delays keep it in step across redraws. */
+function drawingStyle(i){
+  const d = drawing.get(i); if (!d) return null;
+  const el = performance.now() - d.t0; if (el >= d.ms){ drawing.delete(i); return null; }
+  return { line:'animation:drawOn ' + d.ms.toFixed(0) + 'ms linear both;animation-delay:' + (-el).toFixed(0) + 'ms',
+    after:'animation:lyIn 160ms ease-out both;animation-delay:' + (d.ms - el).toFixed(0) + 'ms' };
+}
+/** Starts lines drawing in the given order (each waits autoStagger after the previous starts), then redraws once all finish. */
+function drawLines(idx){
+  const c = cfg(); if (!c || reduced() || !idx.length) return;
+  const base = layout(c).pos, V = lastView || camView(cam), now = performance.now(); let end = 0;
+  idx.forEach((i, n) => { const l = c.lines[i]; if (!l) return; const a = V.fwd(base[l.a]), b = V.fwd(base[l.b]);
+    const ms = Math.min(JUICE.drawMaxMs, Math.hypot(X(a[0]) - X(b[0]), Y(a[1]) - Y(b[1])) / JUICE.drawSpeed), t0 = now + n * JUICE.autoStagger;
+    drawing.set(i, { t0, ms }); end = Math.max(end, t0 + ms - now); });
+  drawMap(); clearTimeout(drawLines.h); drawLines.h = setTimeout(() => { drawing.clear(); drawMap(); }, end + 200);
+}
+const lineKey = l => l.a + '>' + l.b + ':' + l.kind + (l.both ? '=' : '');
+/** Runs an auto edit, then draws the lines it added or changed, outward from the start star. */
+function drawChanged(fn){
+  const c = cfg(), before = new Set(c.lines.map(lineKey)); fn();
+  const c2 = cfg(), fresh = c2.lines.map((l, i) => i).filter(i => !before.has(lineKey(c2.lines[i])));
+  const depth = new Map([[c2.start, 0]]), q = [c2.start];
+  for (let h = 0; h < q.length; h++) for (const l of c2.lines) if (l.a === q[h] && !depth.has(l.b)){ depth.set(l.b, depth.get(q[h]) + 1); q.push(l.b); }
+  fresh.sort((x, y) => (depth.get(c2.lines[x].a) ?? 99) - (depth.get(c2.lines[y].a) ?? 99));
+  drawLines(fresh);
+}
+/* ---------- juice: a comet travels the pinned route ---------- */
+let comet = null; // { sig, j (segment), t (0..1 along it), wait (ms left at a star), last (ms) }
+/** Starts or stops the comet loop to match the pinned route. */
+function syncComet(){
+  if (pinRoute === null || reduced()){ comet = null; cometFrame(); litFlow(-1); return; }
+  const r = currentAnalysis.routes && currentAnalysis.routes[pinRoute]; if (!r) return;
+  const sig = pinRoute + ':' + r.stars.join(',');
+  if (comet && comet.sig === sig) return;
+  const run = { sig, j:0, t:0, wait:JUICE.cometPause, last:performance.now() }; comet = run;
+  const tick = now => { if (comet !== run) return; stepComet(now); cometFrame(); requestAnimationFrame(tick); };
+  requestAnimationFrame(tick);
+}
+function stepComet(now){
+  const r = currentAnalysis.routes && currentAnalysis.routes[pinRoute], c = cfg();
+  if (!r || !c || !lastView){ comet = null; return; }
+  let dt = Math.min(64, now - comet.last); comet.last = now;
+  if (document.hidden) return;
+  if (comet.wait > 0){ comet.wait -= dt; return; }
+  const n = r.stars.length - 1;
+  if (comet.j >= n){ comet.j = 0; comet.t = 0; comet.wait = JUICE.cometPause * 5; return; } // rest at the boss, then fly again
+  const e = currentAnalysis.E[r.lines[comet.j]];
+  if (e && e.tp){ comet.j++; comet.t = 0; comet.wait = JUICE.cometPause; return; } // portals teleport: no flight
+  const [a, b] = cometEnds(r, comet.j), len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+  comet.t += dt * JUICE.cometSpeed / len;
+  if (comet.t >= 1){ comet.j++; comet.t = 0; comet.wait = JUICE.cometPause; }
+}
+function cometEnds(r, j){ const base = layout(cfg()).pos, f = p => { const q = lastView.fwd(p); return [X(q[0]), Y(q[1])]; }; return [f(base[r.stars[j]]), f(base[r.stars[j + 1]])]; }
+/** Draws the comet, its tail and the rings on stars it has passed into the #comet layer, and lights the flow strip. */
+function cometFrame(){
+  const g = document.getElementById('comet'); if (!g) return;
+  const r = comet && currentAnalysis.routes && currentAnalysis.routes[pinRoute];
+  if (!r || !lastView){ g.innerHTML = ''; return; }
+  const base = layout(cfg()).pos, P = i => { const q = lastView.fwd(base[i]); return [X(q[0]), Y(q[1])]; }, col = JUICE.cometColor;
+  const reached = comet.j + (comet.t >= 1 ? 1 : 0);
+  let s = '';
+  for (let k = 0; k <= Math.min(reached, r.stars.length - 1); k++){ const p = P(r.stars[k]);
+    s += '<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="' + (k === reached && comet.wait > 0 ? 15 : 12) + '" fill="none" stroke="' + col + '" stroke-width="' + JUICE.visitRing + '" opacity="' + (k === reached ? .95 : .55) + '"/>'; }
+  if (comet.j < r.stars.length - 1){
+    const a = P(r.stars[comet.j]), b = P(r.stars[comet.j + 1]), hx = a[0] + (b[0] - a[0]) * comet.t, hy = a[1] + (b[1] - a[1]) * comet.t;
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ux = (b[0] - a[0]) / len, uy = (b[1] - a[1]) / len, back = Math.min(JUICE.cometTail, comet.t * len);
+    if (back > 1 && comet.wait <= 0) for (let k = 0; k < 6; k++){ const s0 = back * k / 6, s1 = back * (k + 1) / 6;
+      s += '<line x1="' + (hx - ux*s0).toFixed(1) + '" y1="' + (hy - uy*s0).toFixed(1) + '" x2="' + (hx - ux*s1).toFixed(1) + '" y2="' + (hy - uy*s1).toFixed(1) + '" stroke="' + col + '" stroke-width="' + (5 - k*.6).toFixed(1) + '" stroke-linecap="round" opacity="' + (.8 - k*.13).toFixed(2) + '"/>'; }
+    s += '<circle cx="' + hx.toFixed(1) + '" cy="' + hy.toFixed(1) + '" r="9" fill="' + col + '" opacity=".25"/><circle cx="' + hx.toFixed(1) + '" cy="' + hy.toFixed(1) + '" r="4.5" fill="#fff1d6"/>';
+  }
+  g.innerHTML = s; litFlow(reached);
+}
+/** Lights the pinned route's flow-strip symbols up to the star the comet has reached. */
+function litFlow(upTo){
+  document.querySelectorAll('#routes .seq span.lit').forEach(e => e.classList.remove('lit'));
+  if (upTo < 0) return; const row = document.querySelector('#routes .route.pin .seq'); if (!row) return;
+  const sp = row.children; if (upTo < sp.length) sp[upTo].classList.add('lit');
 }
 function setHover(i){ if (i === hoverStar) return; hoverStar = i; applyHover(); }
 /** Fades one map layer (".lbl" labels or ".gdial" gate dials) in or out, item by item; done() runs after a fade out. */
@@ -1033,6 +1121,7 @@ function render(){ analyzeCurrent(); renderPhases(); renderLibrary(); renderMap(
   $('#bUndo').disabled = !undoStack.length; $('#bRedo').disabled = !redoStack.length;
   $('#tLink').classList.toggle('on', linkTool); }
 function renderLive(){ analyzeCurrent(); renderMap(); renderFlow(); }
+const _renderFlow = renderFlow; renderFlow = function(){ _renderFlow(); syncComet(); };
 
 /* ---------- edits ---------- */
 function setKind(i, k){ mutate(() => { const c = cfg(), s = c.stars[i]; s.kind = k; if (k === 'Boss') c.bossStar = i;
@@ -1060,6 +1149,7 @@ function addLink(a, b){
   const c = cfg(); if (a === b) return;
   if (c.lines.some(l => (l.a === a && l.b === b) || (l.a === b && l.b === a))){ toast('Those stars are already connected. Select the line to change it.'); return; }
   mutate(() => { c.lines.push({ a, b, kind:'Link', key:'', custom:true }); sel = { t:'line', i:c.lines.length - 1 }; });
+  drawLines([c.lines.length - 1]);
 }
 // confirm() is blocked in some viewers: destructive buttons ask for a second click instead (and Undo still works)
 function armed(btn, fn){
@@ -1155,8 +1245,8 @@ $('#bHelp').onclick = () => $('#help').style.display = 'flex';
 $('#bHelpClose').onclick = () => $('#help').style.display = 'none';
 $('#help').onclick = e => { if (e.target.id === 'help') $('#help').style.display = 'none'; };
 $('#tLink').onclick = () => { linkTool = !linkTool; linkFrom = null; render(); };
-$('#tAuto').onclick = () => { if (cfg()) mutate(() => autoRoute(cfg(), false)); };
-$('#tAutoEnds').onclick = () => { if (cfg()) mutate(() => autoRoute(cfg(), true)); };
+$('#tAuto').onclick = () => { if (cfg()) drawChanged(() => mutate(() => autoRoute(cfg(), false))); };
+$('#tAutoEnds').onclick = () => { if (cfg()) drawChanged(() => mutate(() => autoRoute(cfg(), true))); };
 $('#tKinds').onclick = () => { if (cfg()) mutate(() => suggestKinds(cfg())); };
 $('#vSky').onclick = () => setViewMode('sky');
 $('#vFlight').onclick = () => setViewMode('flight');
