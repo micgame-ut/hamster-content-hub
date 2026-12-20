@@ -222,7 +222,12 @@ const groupOf = id => (kindOf(id) || {}).group || 'Rock';
 const pat = () => data.patterns[pi];
 const orbit = () => cat.orbitRadius || 3;
 // The game camera (catalog "view"; before the game exports it: camera -11, player -4, depth x1).
-const camView = () => { const v = cat.view || {}; return { cameraZ: v.cameraZ ?? -11, playerZ: v.playerZ ?? -4, depthScale: v.depthScale ?? 1 }; };
+const camView = () => { const v = cat.view || {}; return { cameraZ: v.cameraZ ?? -11, playerZ: v.playerZ ?? -4, depthScale: v.depthScale ?? 1, cone: v.cone && v.cone.enabled ? v.cone : null }; };
+/** Cone lane (Core LaneConeSO): a true cone with its apex apexMargin past the spawn plane. World radius and size both scale by
+ *  1 - dist / apex (floored at minFactor), so things are born at the centre and rings keep their gaps. 1 at or behind the player. */
+const coneK = dist => { const c = camView().cone; if (!c || dist <= 0) return 1; const apex = Math.max(0.1, spawnDist() + (c.apexMargin ?? 2)); return Math.max(c.minFactor ?? 0.02, 1 - dist / apex); };
+/** Cone lane world size factor: the cone factor blended by sizeFollow. */
+const coneS = dist => { const c = camView().cone; return c ? 1 + (coneK(dist) - 1) * (c.sizeFollow ?? 1) : 1; };
 /** World units per pattern depth unit (OrbitSettings patternDepthScale). */
 const zScale = () => camView().depthScale;
 /** A piece's true width in pattern units: its prefab footprint times its size. */
@@ -241,10 +246,11 @@ function overlaps(p) {
   }
   return out;
 }
-/** Where the game camera shows a piece when the pattern's front layer is at the player: [x, y, on-screen scale]. */
+/** Where the game camera shows a piece when the pattern's front layer is at the player, on the cone lane:
+ *  [x, y, on-screen size scale]. */
 function camXY(q, dmin) {
-  const s = persp((q.depth - dmin) * zScale()), r = R_OUT * (q.radius ?? orbit()) / orbit() * s, a = q.angle * Math.PI / 180;
-  return [r * Math.cos(a), -r * Math.sin(a), s];
+  const d = (q.depth - dmin) * zScale(), s = persp(d), r = R_OUT * (q.radius ?? orbit()) / orbit() * s * coneK(d), a = q.angle * Math.PI / 180;
+  return [r * Math.cos(a), -r * Math.sin(a), s * coneS(d)];
 }
 const frontDepth = p => p && p.pieces.length ? Math.min(...p.pieces.map(q => q.depth)) : 0;
 /** A piece's point in the polar view for the current mode. */
@@ -388,7 +394,7 @@ function renderCamera() {
   for (let a = 0; a < 360; a += 45) { const c = Math.cos(a * Math.PI / 180), s = -Math.sin(a * Math.PI / 180); svg.append(el('line', { x1: 0, y1: 0, x2: c * (R_OUT + 4), y2: s * (R_OUT + 4), stroke: '#1f1b2e', 'stroke-width': .5 })); const t = el('text', { x: c * (R_OUT + 10), y: s * (R_OUT + 10) + 3, 'text-anchor': 'middle' }); t.textContent = `${wrap(a)}°`; svg.append(t); }
   for (let k = 0; k <= 4; k++) {
     const d = view.dmin + span() * k / 4; if (d < d0) continue;
-    const r = R_OUT * persp((d - d0) * zs);
+    const r = R_OUT * persp((d - d0) * zs) * coneK((d - d0) * zs);
     svg.append(el('circle', { cx: 0, cy: 0, r, fill: 'none', stroke: '#2c2840', 'stroke-width': .5, 'stroke-dasharray': '2 2' }));
     const t = el('text', { x: 2, y: -r - 1.5 }); t.textContent = r2(d); svg.append(t);
   }
@@ -404,7 +410,7 @@ function renderCamera() {
     svg.append(g);
   }
   if (box && box.view === 'polar') svg.append(el('rect', { ...boxRect(), fill: '#f5c54211', stroke: '#f5c542', 'stroke-width': .5 }));
-  $('playinfo').textContent = `Game camera · depth ×${zs}${ov.size ? ` · ${ov.size} overlapping` : ''}`;
+  $('playinfo').textContent = `Game camera · depth ×${zs}${camView().cone ? ' · cone lane' : ''}${ov.size ? ` · ${ov.size} overlapping` : ''}`;
 }
 function renderStrip() {
   const svg = $('strip'), host = $('striphost');
@@ -866,9 +872,9 @@ function renderPlay() {
   if (!p) { togglePlay(false); return; }
   const tm = timing(p), t = playTime(tm), D = spawnDist(), cv = camView(), k = Math.max(0.5, cv.playerZ - cv.cameraZ);   // k: player's distance from the camera
   const scroll = (((performance.now() - play.t0) / 1000) * tm.v) % TUNNEL_STEP;
-  for (let d = TUNNEL_STEP - scroll; d < D; d += TUNNEL_STEP) svg.append(el('circle', { cx: 0, cy: 0, r: R_OUT * persp(d), fill: 'none', stroke: '#2c2840', 'stroke-opacity': .25 + .75 * persp(d), 'stroke-width': .5 }));
+  for (let d = TUNNEL_STEP - scroll; d < D; d += TUNNEL_STEP) svg.append(el('circle', { cx: 0, cy: 0, r: R_OUT * persp(d) * coneK(d), fill: 'none', stroke: '#2c2840', 'stroke-opacity': .25 + .75 * persp(d), 'stroke-width': .5 }));
   svg.append(el('circle', { cx: 0, cy: 0, r: R_OUT, fill: 'none', stroke: '#3a3352', 'stroke-width': 1 }));
-  svg.append(el('circle', { cx: 0, cy: 0, r: R_OUT * persp(D), fill: 'none', stroke: '#4fd6d0', 'stroke-opacity': .35, 'stroke-dasharray': '2 2', 'stroke-width': .6 }));
+  svg.append(el('circle', { cx: 0, cy: 0, r: R_OUT * persp(D) * coneK(D), fill: 'none', stroke: '#4fd6d0', 'stroke-opacity': .35, 'stroke-dasharray': '2 2', 'stroke-width': .6 }));
   const live = [];
   p.pieces.forEach(q => {
     const appear = (q.depth - tm.dmin) * tm.zs / tm.v; if (t < appear) return;
@@ -877,8 +883,8 @@ function renderPlay() {
   });
   live.sort((a, b) => b.dist - a.dist);                                  // far first, near on top
   for (const { q, dist } of live) {
-    const s = persp(dist), r = R_OUT * (q.radius ?? orbit()) / orbit() * s, a = q.angle * Math.PI / 180;
-    svg.append(glyph(q.kind, r * Math.cos(a), -r * Math.sin(a), Math.max(1, R_OUT * footOf(q) / 2 / orbit() * s), { stroke: '#0009', 'stroke-width': .6, opacity: dist < 0 ? Math.max(0, 1 + dist / (k * 0.5)) : 1 }));
+    const s = persp(dist), r = R_OUT * (q.radius ?? orbit()) / orbit() * s * coneK(dist), a = q.angle * Math.PI / 180;
+    svg.append(glyph(q.kind, r * Math.cos(a), -r * Math.sin(a), Math.max(1, R_OUT * footOf(q) / 2 / orbit() * s * coneS(dist)), { stroke: '#0009', 'stroke-width': .6, opacity: dist < 0 ? Math.max(0, 1 + dist / (k * 0.5)) : 1 }));
   }
   $('playinfo').textContent = `▶ ${secs(Math.min(t, tm.total))} / ${secs(tm.total)} s · speed ${shipSpeed} · ${live.length} on screen`;
 }
