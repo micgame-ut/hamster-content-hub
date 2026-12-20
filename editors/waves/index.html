@@ -91,6 +91,9 @@ table.ent input[type=number]{width:58px}
 .chip .w{color:var(--gold);font-size:11px}
 .chip button{padding:0 5px;border:0;background:none;color:var(--faint);cursor:pointer}.chip button:hover{color:var(--red)}
 .nopool{color:var(--amber);font-size:12px}
+.chips.ap{margin-top:4px}.chips.ap .lab{color:var(--faint);font-size:11px;margin-right:2px}
+.chip.ap{border-style:dashed}
+.crow>.btns{grid-column:3;grid-row:1}
 svg text{fill:var(--faint);font-size:8px;font-family:system-ui,sans-serif}
 #polar text{font-size:5.5px}
 .piece{cursor:pointer}
@@ -753,12 +756,15 @@ function problems() {
     if (cons.has(l.constellation)) out.push(['err', `Two pools for "${l.constellation || 'fallback'}"`, () => go('pools', i)]); cons.add(l.constellation);
     if (!(l.bundles || []).length) out.push(['err', `Pool ${l.constellation || 'fallback'} has no bundles`, () => go('pools', i)]);
     for (const e of l.bundles || []) if (!data.bundles.some(b => b.id === e.bundle)) out.push(['err', `Pool ${l.constellation || 'fallback'} uses missing bundle "${e.bundle}"`, () => go('pools', i)]);
+    for (const e of l.approach || []) { const b = data.bundles.find(x => x.id === e.bundle); if (!b) out.push(['err', `Pool ${l.constellation || 'fallback'} uses missing approach bundle "${e.bundle}"`, () => go('pools', i)]); else if (hasEnemies(b)) out.push(['warn', `Approach bundle ${b.name} (pool ${l.constellation || 'fallback'}) has enemies; the gun is locked while it plays`, () => go('pools', i)]); }
   });
   if (!data.pools.some(l => l.constellation === '')) out.push(['warn', 'No fallback pool (empty constellation)', () => go('pools', 0)]);
   if (plan.length) {
     const known = new Set(planCons().map(c => c.alias.toLowerCase()));
     data.pools.forEach((l, i) => { if (l.constellation && !known.has(l.constellation.toLowerCase())) out.push(['warn', `Pool ${l.constellation} is not a constellation in the route plan`, () => go('pools', i)]); });
     for (const c of planCons()) if (!poolOf(c.alias)) out.push(['warn', `${c.name} (${c.alias}, ${c.phase}) has no pool and uses the fallback`, () => { setTab('phases'); renderAll(); }]);
+    const fbApproach = ((poolOf('') || {}).approach || []).length > 0;
+    if (!fbApproach) for (const c of planCons()) if (!((poolOf(c.alias) || {}).approach || []).length) out.push(['warn', `${c.name} (${c.alias}) has no approach bundles (nor the fallback): its level finale spawns nothing`, () => { setTab('phases'); renderAll(); }]);
   }
   return out;
 }
@@ -772,7 +778,7 @@ function renderChecks() {
 // ---------- bundles ----------
 function renderBundles() {
   const host = $('blist'); host.replaceChildren();
-  data.bundles.forEach((b, i) => { const d = document.createElement('div'); d.className = 'li' + (i === bi ? ' active' : ''); const n = data.pools.filter(l => (l.bundles || []).some(e => e.bundle === b.id)).length; d.innerHTML = `<span class="nm" title="${esc(b.id)}">${esc(b.name)}</span><span class="ct">${(b.entries || []).length} · ${n ? n + ' pool' + (n > 1 ? 's' : '') : 'unused'}</span>`; d.onclick = () => { bi = i; renderAll(); }; host.append(d); });
+  data.bundles.forEach((b, i) => { const d = document.createElement('div'); d.className = 'li' + (i === bi ? ' active' : ''); const n = data.pools.filter(l => inPool(l, b.id)).length; d.innerHTML = `<span class="nm" title="${esc(b.id)}">${esc(b.name)}</span><span class="ct">${(b.entries || []).length} · ${n ? n + ' pool' + (n > 1 ? 's' : '') : 'unused'}</span>`; d.onclick = () => { bi = i; renderAll(); }; host.append(d); });
   const b = data.bundles[bi], f = $('bform');
   if (!b) { f.innerHTML = '<p class="muted">No bundles yet. Press New.</p>'; return; }
   const sorted = [...data.patterns].sort((x, y) => x.name.localeCompare(y.name));
@@ -794,7 +800,7 @@ function renderBundles() {
     </table><div class="btns"><button id="badd">Add pattern</button></div></div>`;
   (b.entries || []).forEach((e, k) => f.querySelector(`[data-th="${k}"]`).append(thumb(data.patterns.find(p => p.id === e.pattern), 34)));
   $('bname').onchange = e => edit(() => { b.name = e.target.value.trim() || b.name; });
-  $('bid').onchange = e => { const v = e.target.value.trim(); if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(v) || data.bundles.some(x => x !== b && x.id === v)) { e.target.value = b.id; return; } edit(() => { for (const l of data.pools) for (const en of l.bundles || []) if (en.bundle === b.id) en.bundle = v; b.id = v; }); };
+  $('bid').onchange = e => { const v = e.target.value.trim(); if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(v) || data.bundles.some(x => x !== b && x.id === v)) { e.target.value = b.id; return; } edit(() => { for (const l of data.pools) for (const en of [...(l.bundles || []), ...(l.approach || [])]) if (en.bundle === b.id) en.bundle = v; b.id = v; }); };
   const intIn = (id, set) => $(id).onchange = e => edit(() => set(Math.max(1, Math.round(+e.target.value || 1))));
   const numIn = (id, set) => $(id).onchange = e => edit(() => set(Math.max(0, +e.target.value || 0)));
   intIn('bcmin', v => b.count.min = v); intIn('bcmax', v => b.count.max = v);
@@ -809,24 +815,35 @@ function renderBundles() {
 // ---------- pools ----------
 function renderPools() {
   const host = $('llist'); host.replaceChildren();
-  data.pools.forEach((l, i) => { const d = document.createElement('div'); d.className = 'li' + (i === li ? ' active' : ''); d.innerHTML = `<span class="nm">${l.constellation ? esc(l.constellation) : '<i>Fallback</i>'}</span><span class="ct">${(l.bundles || []).length} bundles</span>`; d.onclick = () => { li = i; renderAll(); }; host.append(d); });
+  data.pools.forEach((l, i) => { const d = document.createElement('div'); d.className = 'li' + (i === li ? ' active' : ''); d.innerHTML = `<span class="nm">${l.constellation ? esc(l.constellation) : '<i>Fallback</i>'}</span><span class="ct">${(l.bundles || []).length} bundles${(l.approach || []).length ? ' · ' + l.approach.length + ' approach' : ''}</span>`; d.onclick = () => { li = i; renderAll(); }; host.append(d); });
   const l = data.pools[li], f = $('lform');
   if (!l) { f.innerHTML = '<p class="muted">No pools yet. Press New.</p>'; return; }
   f.innerHTML = `<div class="card"><h2>Pool</h2>
     <div class="row"><label>Constellation</label>${poolPicker(l)}<span class="hint">picked from the route plan; the game matches its alias</span></div>
     <div class="row"><label>No-repeat</label><input id="lnr" type="number" min="0" step="1" value="${l.noRepeat ?? 0}"><span class="hint">bundles before one can come back</span></div>
     <div class="row"><span class="hint">${l.asset ? esc(l.asset.split('/').pop()) : 'new asset on import'}</span></div></div>
-    <div class="card"><h2>Bundles in the pool</h2><table class="ent"><tr><th>Bundle</th><th>Weight</th><th></th></tr>
-    ${(l.bundles || []).map((e, k) => `<tr><td><select data-e="${k}">${data.bundles.map(b => `<option value="${esc(b.id)}"${b.id === e.bundle ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}${data.bundles.some(b => b.id === e.bundle) ? '' : `<option selected value="${esc(e.bundle)}">? ${esc(e.bundle)}</option>`}</select></td>
-      <td><input data-w="${k}" type="number" min="0" step="any" value="${e.weight}"></td><td><button data-del="${k}" class="danger">✕</button></td></tr>`).join('')}
-    </table><div class="btns"><button id="ladd">Add bundle</button></div></div>`;
+    ${entryCard(l, 'bundles', 'Bundles in the pool', 'Add bundle', '')}
+    ${entryCard(l, 'approach', 'Approach (dodge-only)', 'Add approach bundle', 'Played in the level finale while the gun is locked: rocks and pickups only. Empty = the fallback pool\'s approach list.')}`;
   $('lcon').onchange = e => { const v = e.target.value; if (data.pools.some(x => x !== l && x.constellation === v)) { e.target.value = l.constellation; return; } edit(() => { l.constellation = v; }); };
   $('lnr').onchange = e => edit(() => { l.noRepeat = Math.max(0, Math.round(+e.target.value || 0)); });
-  f.querySelectorAll('[data-e]').forEach(s => s.onchange = () => edit(() => { l.bundles[+s.dataset.e].bundle = s.value; }));
-  f.querySelectorAll('[data-w]').forEach(s => s.onchange = () => edit(() => { l.bundles[+s.dataset.w].weight = Math.max(0, +s.value || 0); }));
-  f.querySelectorAll('[data-del]').forEach(x => x.onclick = () => edit(() => l.bundles.splice(+x.dataset.del, 1)));
-  $('ladd').onclick = () => { if (!data.bundles.length) return; edit(() => { l.bundles = l.bundles || []; l.bundles.push({ bundle: data.bundles[0].id, weight: 1 }); }); };
+  const at = el => el.dataset.list, ix = el => +el.dataset.k;
+  f.querySelectorAll('[data-e]').forEach(s => s.onchange = () => edit(() => { l[at(s)][ix(s)].bundle = s.value; }));
+  f.querySelectorAll('[data-w]').forEach(s => s.onchange = () => edit(() => { l[at(s)][ix(s)].weight = Math.max(0, +s.value || 0); }));
+  f.querySelectorAll('[data-del]').forEach(x => x.onclick = () => edit(() => { l[at(x)].splice(ix(x), 1); tidyApproach(l); }));
+  f.querySelectorAll('[data-ladd]').forEach(x => x.onclick = () => { if (!data.bundles.length) return; const k = x.dataset.ladd; edit(() => { l[k] = l[k] || []; l[k].push({ bundle: data.bundles[0].id, weight: 1 }); }); });
 }
+/** One of a pool's bundle lists (bundles or approach) as an editable table. */
+function entryCard(l, key, title, addLabel, hint) {
+  const rows = (l[key] || []).map((e, k) => `<tr><td><select data-e data-list="${key}" data-k="${k}">${data.bundles.map(b => `<option value="${esc(b.id)}"${b.id === e.bundle ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}${data.bundles.some(b => b.id === e.bundle) ? '' : `<option selected value="${esc(e.bundle)}">? ${esc(e.bundle)}</option>`}</select></td>
+      <td><input data-w data-list="${key}" data-k="${k}" type="number" min="0" step="any" value="${e.weight}"></td><td><button data-del data-list="${key}" data-k="${k}" class="danger">✕</button></td></tr>`).join('');
+  return `<div class="card"><h2>${esc(title)}</h2>${hint ? `<p class="hint">${esc(hint)}</p>` : ''}<table class="ent"><tr><th>Bundle</th><th>Weight</th><th></th></tr>${rows}</table><div class="btns"><button data-ladd="${key}">${esc(addLabel)}</button></div></div>`;
+}
+/** True when a pool lists the bundle in either list. */
+function inPool(l, id) { return (l.bundles || []).some(e => e.bundle === id) || (l.approach || []).some(e => e.bundle === id); }
+/** Drops an empty approach list, so pools without one keep the file's old shape. */
+function tidyApproach(l) { if (l.approach && !l.approach.length) delete l.approach; }
+/** True when a bundle's patterns hold an enemy piece. */
+function hasEnemies(b) { return (b.entries || []).some(e => { const p = data.patterns.find(x => x.id === e.pattern); return p && p.pieces.some(q => groupOf(q.kind) === 'Enemy'); }); }
 
 // ---------- route plan and phases (the plan is the Constellation Planner's file; this page only reads it) ----------
 /** Takes the route plan's phases from the hub's context (routes = route_plan.json, unsaved edits included). */
@@ -851,7 +868,7 @@ function poolPicker(l) {
 /** Creates an empty pool for a constellation (inside an edit) and returns it. */
 function makePool(alias) { const l = { constellation: alias, noRepeat: 1, bundles: [] }; data.pools.push(l); return l; }
 /** Adds a bundle to a pool once (inside an edit); true if it was added. */
-function addBundle(l, id) { l.bundles = l.bundles || []; if (l.bundles.some(e => e.bundle === id)) return false; l.bundles.push({ bundle: id, weight: 1 }); return true; }
+function addBundle(l, id, key = 'bundles') { l[key] = l[key] || []; if (l[key].some(e => e.bundle === id)) return false; l[key].push({ bundle: id, weight: 1 }); return true; }
 /** A bundle <select> with a first "label" option. */
 function bundleSelect(attr, label) { return `<select ${attr}><option value="">${esc(label)}</option>${data.bundles.map(b => `<option value="${esc(b.id)}">${esc(b.name)}</option>`).join('')}</select>`; }
 /** Opens the pool of a constellation in the Pools tab, creating it first if it has none. */
@@ -859,6 +876,12 @@ function openPool(alias) {
   let l = poolOf(alias);
   if (!l) edit(() => { l = makePool(alias); });
   li = data.pools.indexOf(l); setTab('pools'); renderAll();
+}
+/** A constellation row's approach line: its dodge-only chips (dashed, amber when a bundle has enemies) and + approach. */
+function approachChips(alias, l, fb) {
+  const list = l.approach || [];
+  const none = list.length ? '' : `<span class="${fb && (fb.approach || []).length ? 'hint' : 'nopool'}">${fb && (fb.approach || []).length ? `uses the fallback's (${fb.approach.length})` : 'none: the approach spawns nothing'}</span>`;
+  return `<div class="chips ap" style="grid-column:2"><span class="lab">Approach</span>${none}${list.map((e, k) => { const b = data.bundles.find(x => x.id === e.bundle); const bad = b && hasEnemies(b); return `<span class="chip ap"${bad ? ' style="border-color:var(--amber)" title="Has enemies; the gun is locked while it plays"' : ''}>${esc(b ? b.name : e.bundle + ' (missing)')}<span class="w">×${e.weight}</span><button data-arm="${esc(alias)}|${k}" title="Remove from the approach list">✕</button></span>`; }).join('')}${bundleSelect(`data-aadd="${esc(alias)}"`, '+ approach')}</div>`;
 }
 /** Phases tab: every phase of the route plan, its constellations and their pools, with Apply to phase. */
 function renderPhases() {
@@ -871,6 +894,7 @@ function renderPhases() {
       <div class="cn">${esc(c.name)}<span class="ca">${esc(c.alias)}</span></div>
       <div class="chips">${l ? (l.bundles && l.bundles.length ? '' : '<span class="nopool">Empty pool: add a bundle</span>') + (l.bundles || []).map((e, k) => { const b = data.bundles.find(x => x.id === e.bundle); return `<span class="chip">${esc(b ? b.name : e.bundle + ' (missing)')}<span class="w">×${e.weight}</span><button data-rm="${esc(c.alias)}|${k}" title="Remove from this pool">✕</button></span>`; }).join('') + bundleSelect(`data-add="${esc(c.alias)}"`, '+ bundle')
         : `<span class="nopool">No pool: uses the fallback${fb ? ` (${(fb.bundles || []).length} bundles)` : ''}</span>`}</div>
+      ${l ? approachChips(c.alias, l, fb) : ''}
       <div class="btns">${l ? `<button data-edit="${esc(c.alias)}">Edit pool</button>` : `<button data-create="${esc(c.alias)}">Create pool</button>`}<button data-map="${esc(c.alias)}" title="Show this constellation in the Constellation Planner">Open in map</button></div>
     </div>`; }).join('') || '<p class="muted">No constellations in this phase.</p>'}</div>`).join('');
   host.querySelectorAll('[data-apply]').forEach(sel => sel.onchange = () => {
@@ -881,6 +905,8 @@ function renderPhases() {
   });
   host.querySelectorAll('[data-add]').forEach(sel => sel.onchange = () => { const id = sel.value; if (!id) return; edit(() => { addBundle(poolOf(sel.dataset.add), id); }); });
   host.querySelectorAll('[data-rm]').forEach(x => x.onclick = () => { const [alias, k] = x.dataset.rm.split('|'); edit(() => { poolOf(alias).bundles.splice(+k, 1); }); });
+  host.querySelectorAll('[data-aadd]').forEach(sel => sel.onchange = () => { const id = sel.value; if (!id) return; edit(() => { addBundle(poolOf(sel.dataset.aadd), id, 'approach'); }); });
+  host.querySelectorAll('[data-arm]').forEach(x => x.onclick = () => { const [alias, k] = x.dataset.arm.split('|'); edit(() => { const l = poolOf(alias); l.approach.splice(+k, 1); tidyApproach(l); }); });
   host.querySelectorAll('[data-create]').forEach(x => x.onclick = () => { edit(() => { makePool(x.dataset.create); }); });
   host.querySelectorAll('[data-edit]').forEach(x => x.onclick = () => openPool(x.dataset.edit));
   host.querySelectorAll('[data-map]').forEach(x => x.onclick = () => parent.postMessage({ type: 'hub:open', target: 'routes', focus: { constellation: x.dataset.map } }, '*'));
@@ -900,7 +926,7 @@ function bindLists() {
   armed($('pdel'), () => { const p = pat(); if (!p) return; setTimeout(() => undoToast(`Deleted pattern ${p.name}`)); edit(() => { for (const b of data.bundles) b.entries = (b.entries || []).filter(e => e.pattern !== p.id); data.patterns.splice(pi, 1); clampIndexes(); sel.clear(); fitView(); }); });
   $('bnew').onclick = () => edit(() => { data.bundles.push({ id: uniqueId('new-bundle', data.bundles), name: 'New Bundle', count: { min: 3, max: 4 }, gap: { min: 0.5, max: 1.5 }, clearPoints: 150, perfectBonus: 75, entries: [] }); bi = data.bundles.length - 1; });
   $('bdup').onclick = () => { const b = data.bundles[bi]; if (!b) return; edit(() => { const c = JSON.parse(JSON.stringify(b)); delete c.asset; c.name = b.name + ' Copy'; c.id = uniqueId(c.name, data.bundles); data.bundles.splice(bi + 1, 0, c); bi++; }); };
-  armed($('bdel'), () => { const b = data.bundles[bi]; if (!b) return; setTimeout(() => undoToast(`Deleted bundle ${b.name}`)); edit(() => { for (const l of data.pools) l.bundles = (l.bundles || []).filter(e => e.bundle !== b.id); data.bundles.splice(bi, 1); clampIndexes(); }); });
+  armed($('bdel'), () => { const b = data.bundles[bi]; if (!b) return; setTimeout(() => undoToast(`Deleted bundle ${b.name}`)); edit(() => { for (const l of data.pools) { l.bundles = (l.bundles || []).filter(e => e.bundle !== b.id); if (l.approach) { l.approach = l.approach.filter(e => e.bundle !== b.id); tidyApproach(l); } } data.bundles.splice(bi, 1); clampIndexes(); }); });
   $('lnew').onclick = () => edit(() => { let n = 1, name = (planCons().find(c => !poolOf(c.alias)) || {}).alias || 'NewConstellation'; while (data.pools.some(l => l.constellation === name)) name = 'NewConstellation' + ++n; data.pools.push({ constellation: name, noRepeat: 1, bundles: [] }); li = data.pools.length - 1; });
   armed($('ldel'), () => { const l = data.pools[li]; if (!l) return; setTimeout(() => undoToast(`Deleted pool ${l.constellation || 'Fallback'}`)); edit(() => { data.pools.splice(li, 1); clampIndexes(); }); });
 }
