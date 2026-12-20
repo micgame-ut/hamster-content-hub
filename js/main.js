@@ -274,6 +274,6 @@ for (const tab of document.querySelectorAll('.tabs button')) tab.addEventListene
   $('changeList').hidden = tab.dataset.tab !== 'changes';
 });
 
-listenToEditors(message => toast(message, 5000));
+listenToEditors(message => toast(message, 5000), openType);
 hub.emit('boot', config);
 auth.restore();
