@@ -185,6 +185,8 @@ const LOOP_GAP_S = 0.6;                            // pause before the play prev
 const PERSPECTIVE = 0.35;                          // on-screen size at the spawn plane, relative to the player's ring
 const DENSITY_BIN_S = 0.25;                        // estimate bar: arrivals are counted per quarter second
 const TUNNEL_STEP = 5;                             // play preview: world units between the scrolling tunnel rings
+const ZONE_COLOR = '#ff7a3c', ZONE_STEP = 3;       // chase range zone: colour, angle step of its outline (°)
+const RANGE_MAX = 40;                              // chase range slider maximum (units)
 let shipSpeed = 50;                                // play preview and estimates
 let play = null;                                   // { t0 } while the preview runs
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -268,6 +270,44 @@ function glyph(kind, x, y, s, attrs = {}) {
   return el('circle', { cx: x, cy: y, r: s, fill, ...attrs });
 }
 
+// ---------- chase range zone ----------
+// A Chaser chases while the ship is within its range (a sphere round its home slot). The ship is on the orbit, so for
+// each ship angle the zone is a depth band: home depth ± sqrt(range² − chord²), where chord is the distance across the
+// tube between the home slot and that point of the orbit. The zone is that band drawn for every angle it reaches.
+const chaseRangeOf = q => { const k = kindOf(q.kind); return k && k.chaseRange !== undefined ? (q.chaseRange !== undefined ? q.chaseRange : k.chaseRange) : undefined; };
+function chaseZone(q, centered) {
+  const range = chaseRangeOf(q); if (range === undefined) return null;
+  const rh = q.radius !== undefined ? q.radius : orbit(), R = orbit(), out = [];
+  for (let t = -180; t < 180; t += ZONE_STEP) {
+    const a = centered ? q.angle + t : t;
+    const d = (a - q.angle) * Math.PI / 180, chord2 = rh * rh + R * R - 2 * rh * R * Math.cos(d);
+    out.push(chord2 < range * range ? { a, h: Math.sqrt(range * range - chord2) } : null);
+  }
+  return { range, samples: out };
+}
+// The single selected Chaser-type piece, or null.
+function zonePiece() { const p = pat(); if (!p || sel.size !== 1 || play) return null; const q = p.pieces[[...sel][0]]; return q && chaseRangeOf(q) !== undefined ? q : null; }
+// Draws the zone into a view: xy(angle, depth) maps to the view, [dLo, dHi] clamps depths to what the view can show.
+function drawZone(svg, q, xy, dLo, dHi, ring) {
+  const z = chaseZone(q, ring); if (!z) return;
+  const clamp = d => Math.min(dHi, Math.max(dLo, d)), half = ZONE_STEP / 2;
+  let fill = '', lo = '', hi = '', open = false;
+  for (const s of z.samples) {
+    if (!s) { open = false; continue; }
+    const n = clamp(q.depth - s.h), f = clamp(q.depth + s.h);
+    const p1 = xy(s.a - half, n), p2 = xy(s.a + half, n), p3 = xy(s.a + half, f), p4 = xy(s.a - half, f);
+    fill += `M${p1}L${p2}L${p3}L${p4}Z`;
+    const [nx, ny] = xy(s.a, n), [fx, fy] = xy(s.a, f);
+    lo += `${open ? 'L' : 'M'}${nx} ${ny}`; hi += `${open ? 'L' : 'M'}${fx} ${fy}`; open = true;
+  }
+  if (ring && z.samples.every(Boolean)) { lo += "Z"; hi += "Z"; }  // whole orbit: close the loops
+  const g = el('g', { 'pointer-events': 'none' });
+  g.append(el('path', { d: fill, fill: ZONE_COLOR, 'fill-opacity': .14, 'shape-rendering': 'crispEdges' }));
+  for (const d of [lo, hi]) g.append(el('path', { d, fill: 'none', stroke: ZONE_COLOR, 'stroke-opacity': .8, 'stroke-width': .7, 'stroke-dasharray': '2 1.5' }));
+  const tt = el('title'); tt.textContent = `Chase range ${r2(z.range)}: the ship anywhere in this zone starts the chase`; g.append(tt);
+  svg.append(g);
+}
+
 // ---------- pattern views ----------
 function renderPolar() {
   if (play) { renderPlay(); return; }
@@ -285,6 +325,7 @@ function renderPolar() {
   }
   const p = pat(); if (!p) return;
   svg.append(el('defs', {}, [el('filter', { id: 'lift', x: '-80%', y: '-80%', width: '260%', height: '260%' }, [el('feDropShadow', { dx: 0, dy: 1.6, stdDeviation: 1.4, 'flood-color': '#000', 'flood-opacity': .75 })])]));
+  const zq = zonePiece(); if (zq) { const k = span() / (R_OUT - R_IN); drawZone(svg, zq, polarXY, view.dmin - (112 - R_OUT) * k, view.dmin + R_OUT * k, true); }
   if (drag && drag.moved) snapGuidesPolar(svg, p.pieces[drag.anchor]);
   p.pieces.forEach((q, i) => {
     const [x, y] = polarXY(q.angle, q.depth);
@@ -308,6 +349,7 @@ function renderStrip() {
   for (const a of [180, 90, 0, -90, -180]) { const [, y] = stripXY(a, view.dmin); svg.append(el('line', { x1: SX0, y1: y, x2: stripW - 10, y2: y, stroke: a ? '#1f1b2e' : '#2c2840' })); const t = el('text', { x: 4, y: y + 3 }); t.textContent = `${a}°`; svg.append(t); }
   for (let k = 0; k <= 8; k++) { const d = view.dmin + span() * k / 8, [x] = stripXY(0, d); svg.append(el('line', { x1: x, y1: SY0, x2: x, y2: stripH - 12, stroke: '#1d1a2a' })); const t = el('text', { x, y: stripH - 2, 'text-anchor': 'middle' }); t.textContent = r2(d); svg.append(t); }
   const p = pat(); if (!p) return;
+  const zq = zonePiece(); if (zq) drawZone(svg, zq, stripXY, view.dmin, view.dmax, false);
   if (drag && drag.moved) { const a = p.pieces[drag.anchor], [ax, ay] = stripXY(a.angle, a.depth); svg.append(el('line', { x1: SX0, y1: ay, x2: stripW - 10, y2: ay, stroke: '#f5c542', 'stroke-opacity': .6, 'stroke-dasharray': '3 3' }), el('line', { x1: ax, y1: SY0, x2: ax, y2: stripH - 12, stroke: '#f5c542', 'stroke-opacity': .6, 'stroke-dasharray': '3 3' })); }
   p.pieces.forEach((q, i) => { const [x, y] = stripXY(q.angle, q.depth); const g = el('g', { class: 'piece', 'data-i': i }); g.append(glyph(q.kind, x, y, 4 * (drag && drag.moved && drag.orig.has(i) ? LIFT_SCALE : settleScale(i)), { stroke: sel.has(i) ? '#fff' : '#0009', 'stroke-width': sel.has(i) ? 1.5 : .6 })); const tt = el('title'); tt.textContent = pieceLabel(q, i); g.append(tt); svg.append(g); });
   for (const gq of ghosts()) { const [x, y] = stripXY(gq.angle, gq.depth); svg.append(glyph(gq.kind, x, y, 3.6, { class: 'ghost', stroke: '#fff', 'stroke-dasharray': '1 1' })); }
@@ -459,6 +501,7 @@ function renderInspector() {
     <div class="row"><label>Path</label>${optionSelect('ipath', cat.paths, q.path, 'Prefab default')}</div>
     <div class="row"><label>Affix</label>${optionSelect('iaffix', cat.affixes, q.affix, 'Prefab default')}</div>
     <div class="row"><label>Spiral speed</label><input id="ispiral" type="number" step="any" value="${num(q.spiralSpeed)}" placeholder="default"><span class="hint">spiral rocks</span></div>
+    ${chaseRangeOf(q) !== undefined ? `<div class="row"><label>Chase range</label><input id="irangeS" type="range" min="0" max="${RANGE_MAX}" step="0.5" value="${chaseRangeOf(q)}" style="flex:1"><input id="irange" type="number" min="0" step="any" value="${num(q.chaseRange)}" placeholder="${k.chaseRange}" title="Blank = the prefab's ${k.chaseRange}"></div>` : ''}
     <div class="row"><label>Phase timing</label><input id="ph0" type="number" min="0" step="any" value="${num(ph.solid)}" placeholder="solid" title="Solid seconds"><input id="ph1" type="number" min="0" step="any" value="${num(ph.phased)}" placeholder="phased" title="Phased seconds"></div>
     <div class="row"><label></label><input id="ph2" type="number" min="0" step="any" value="${num(ph.flicker)}" placeholder="flicker" title="Flicker seconds"><input id="ph3" type="number" min="0.001" step="any" value="${num(ph.interval)}" placeholder="interval" title="Flicker interval"><span class="hint">blank = default</span></div>
     ${toolButtons()}`;
@@ -472,6 +515,14 @@ function renderInspector() {
   $('ipath').onchange = e => edit(() => setPiece(q, 'path', e.target.value === '__default' ? undefined : e.target.value));
   $('iaffix').onchange = e => edit(() => setPiece(q, 'affix', e.target.value === '__default' ? undefined : e.target.value));
   $('ispiral').onchange = e => edit(() => setPiece(q, 'spiralSpeed', e.target.value === '' ? undefined : +e.target.value));
+  if ($('irangeS')) {
+    // Dragging the slider previews the zone live; letting go commits one undo step. The prefab's value clears the override.
+    const commit = v => edit(() => setPiece(q, 'chaseRange', v === undefined || v === k.chaseRange ? undefined : v));
+    let start = null;
+    $('irangeS').oninput = e => { if (start === null) start = q.chaseRange; q.chaseRange = +e.target.value; $('irange').value = e.target.value; renderPolar(); renderStrip(); };
+    $('irangeS').onchange = e => { q.chaseRange = start === null ? q.chaseRange : start; if (q.chaseRange === undefined) delete q.chaseRange; start = null; commit(+e.target.value); };
+    $('irange').onchange = e => commit(e.target.value === '' ? undefined : Math.max(0, +e.target.value));
+  }
   ['solid', 'phased', 'flicker', 'interval'].forEach((key, n) => { $('ph' + n).onchange = e => edit(() => { q.phase = q.phase || {}; if (e.target.value === '') delete q.phase[key]; else q.phase[key] = Math.max(0, +e.target.value); cleanPhase(q); }); });
   bindTools();
 }
