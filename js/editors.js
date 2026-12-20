@@ -50,6 +50,11 @@ async function sendInit(id, frame, onError) {
   }, '*'); // the sandboxed frame has an opaque origin, so '*' is the only target; it only receives this branch's content
 }
 
+/** Tells every open editor a save landed (<editor>:saved), e.g. so the Wave Editor can sparkle new patterns. */
+export function notifySaved(sha) {
+  for (const [id, f] of frames) f.contentWindow?.postMessage({ type: `${content.get(id).entry.editor}:saved`, sha }, '*');
+}
+
 /** Routes messages from editor frames: ready -> init, changed -> content.set. Call once. */
 export function listenToEditors(onError) {
   window.addEventListener('message', ev => {

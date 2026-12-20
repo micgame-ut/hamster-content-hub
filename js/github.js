@@ -1,9 +1,14 @@
 // Thin wrapper over the GitHub REST and GraphQL APIs. The token is held in memory here; auth.js decides where it comes from.
 import { config } from './config.js';
+import { hub } from './bus.js';
 
 const API = 'https://api.github.com';
 const RAW = 'application/vnd.github.raw+json';
 let token = null;
+
+/** Requests in flight; the bus hears net:busy when the first starts and net:idle when the last ends (status dot). */
+let inflight = 0;
+function track(delta) { const was = inflight; inflight = Math.max(0, inflight + delta); if (!was && inflight) hub.emit('net:busy'); else if (was && !inflight) hub.emit('net:idle'); }
 
 /** Sets (or clears, with null) the token sent on every request. */
 export function setToken(value) { token = value || null; }
@@ -28,14 +33,15 @@ async function request(method, path, body, accept) {
   const headers = { Accept: accept || 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
   if (token) headers.Authorization = 'Bearer ' + token;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
-  let res;
+  let res, text;
+  track(1);
   try {
     res = await fetch(path.startsWith('http') ? path : API + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), cache: 'no-store' });
+    text = res.status === 204 ? '' : await res.text();
   } catch (e) {
     throw new GitHubError(0, 'Could not reach GitHub. Check the connection.', String(e));
-  }
+  } finally { track(-1); }
   if (res.status === 204) return null;
-  const text = await res.text();
   if (!res.ok) {
     let apiMessage = text;
     try { apiMessage = JSON.parse(text).message || text; } catch { /* not JSON */ }
@@ -75,8 +81,11 @@ export const gh = {
   async readBinary(path, ref) {
     const headers = { Accept: RAW, 'X-GitHub-Api-Version': '2022-11-28' };
     if (token) headers.Authorization = 'Bearer ' + token;
-    const res = await fetch(API + repoPath(`/contents/${encodePath(path)}?ref=${encodeURIComponent(ref)}`), { headers, cache: 'no-store' });
-    if (!res.ok) throw new GitHubError(res.status, explain(res.status, res.statusText));
-    return res.arrayBuffer();
+    track(1);
+    try {
+      const res = await fetch(API + repoPath(`/contents/${encodePath(path)}?ref=${encodeURIComponent(ref)}`), { headers, cache: 'no-store' });
+      if (!res.ok) throw new GitHubError(res.status, explain(res.status, res.statusText));
+      return await res.arrayBuffer();
+    } finally { track(-1); }
   }
 };

@@ -7,7 +7,10 @@ import { drafts, baseBranch } from './drafts.js';
 import { diff } from './diff.js';
 import { board } from './board.js';
 import { validateAll, resetValidation } from './validate.js';
-import { hasEditor, showEditor, hideEditors, clearEditors, listenToEditors } from './editors.js';
+import { hasEditor, showEditor, hideEditors, clearEditors, listenToEditors, notifySaved } from './editors.js';
+import { toast as juiceToast, startJuice } from './juice.js';
+
+startJuice();
 
 const $ = id => document.getElementById(id);
 /** Makes an element with properties and children. */
@@ -16,14 +19,8 @@ const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.crea
 /** Branch to start on: ?branch= in the address (for testing a branch before it merges), else the base branch. */
 const startBranch = new URLSearchParams(location.search).get('branch') || baseBranch;
 
-/** Shows a short message at the bottom of the page. */
-export function toast(text, ms = 2400) {
-  const t = $('toast');
-  t.textContent = text;
-  t.classList.add('show');
-  clearTimeout(toast.t);
-  toast.t = setTimeout(() => t.classList.remove('show'), ms);
-}
+/** Shows a short message at the bottom of the page (5 s or longer reads as an error). */
+export function toast(text, ms = 2400) { juiceToast(text, { kind: ms >= 5000 ? 'error' : 'info', ms }); }
 
 /** Runs a sign-in attempt, showing its error under the form. */
 async function attempt(fn) {
@@ -122,7 +119,7 @@ async function refreshPrState() {
   currentPr = null;
   draftHasSaves = false;
   if (drafts.isDraft(content.branch)) {
-    try { [currentPr, draftHasSaves] = await Promise.all([drafts.findPr(), drafts.hasSaves()]); } catch (e) { toast(e.message); }
+    try { [currentPr, draftHasSaves] = await Promise.all([drafts.findPr(), drafts.hasSaves()]); } catch (e) { toast(e.message, 6000); }
   }
   updatePrButton();
 }
@@ -163,7 +160,7 @@ hub.on('branch:changed', () => fillPicker());
 /** Draft picker: the base branch plus every open draft, with the loaded branch selected. */
 async function fillPicker() {
   let names = [];
-  try { names = await drafts.list(); } catch (e) { toast(e.message); }
+  try { names = await drafts.list(); } catch (e) { toast(e.message, 6000); }
   const all = [baseBranch, ...names];
   if (content.branch && !all.includes(content.branch)) all.push(content.branch);
   $('branchPicker').replaceChildren(...all.map(n => el('option', { value: n, textContent: n === baseBranch ? `${n} (read only)` : n, selected: n === content.branch })));
@@ -199,9 +196,9 @@ $('saveDraft').addEventListener('click', async () => {
   if (!drafts.isDraft(content.branch)) { newDraft(true); return; }
   $('saveDraft').disabled = true;
   try {
-    await drafts.save();
+    const sha = await drafts.save();
     draftHasSaves = true;
-    toast('Saved to ' + content.branch);
+    notifySaved(sha);
     if (currentPr) { await drafts.refreshPr(); toast(`Saved; PR #${currentPr.number} summary updated`); }
   }
   catch (e) { toast(e.message, 6000); }
@@ -213,7 +210,7 @@ $('openPr').addEventListener('click', async () => {
   try {
     if (currentPr && currentPr.draft) { await drafts.markReady(currentPr); toast(`PR #${currentPr.number} is ready for review`); }
     else if (currentPr) { window.open(currentPr.html_url, '_blank', 'noopener'); }
-    else { const pr = await drafts.openPr(); toast(`Opened PR #${pr.number}`); window.open(pr.html_url, '_blank', 'noopener'); }
+    else { const pr = await drafts.openPr(); window.open(pr.html_url, '_blank', 'noopener'); }
   } catch (e) { toast(e.message, 6000); }
   await refreshPrState();
 });

@@ -18,6 +18,7 @@
     <button id="saveDraft" type="button" disabled>Save</button>
     <button id="openPr" type="button" class="primary" disabled>Open PR</button>
   </div>
+  <span class="netdot" id="netDot" title="GitHub: idle" aria-hidden="true"></span>
   <div class="user" id="userBox"></div>
 </header>
 
@@ -67,7 +68,7 @@
   </form>
 </dialog>
 
-<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>
