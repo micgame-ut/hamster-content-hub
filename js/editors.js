@@ -1,6 +1,7 @@
 // Editors run in sandboxed iframes (scripts only, no shared origin), so third-party code they load can never read the sign-in token.
 // Protocol: the editor posts <editor>:ready; the hub answers <editor>:init with the data; the editor posts <editor>:changed after edits.
 import { content } from './content.js';
+import { EDITORS_VERSION } from './version.js';
 
 /** Editor pages by the "editor" name in hub.json. */
 const PAGES = { forge: 'editors/forge/index.html', planner: 'editors/planner/index.html', waves: 'editors/waves/index.html' };
@@ -20,7 +21,7 @@ export function showEditor(id, host) {
   frame.className = 'editorframe';
   frame.title = `${t.entry.title} editor`;
   frame.setAttribute('sandbox', 'allow-scripts allow-popups');
-  frame.src = PAGES[t.entry.editor];
+  frame.src = PAGES[t.entry.editor] + '?v=' + EDITORS_VERSION;   // new address whenever an editor changes (tools/stamp.mjs)
   frames.set(id, frame);
   host.append(frame);
   return frame;
