@@ -34,6 +34,8 @@ header .sp{flex:1}
 .phase .row label{color:var(--dim);font-size:11px;min-width:58px}
 .phase .cname{font-weight:600;font-size:14px}
 .phase .badges{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.phase .waves{font-size:11px;color:var(--dim);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.phase .waves.none{color:#ffb347}
 .badge{font-size:11px;padding:1px 7px;border-radius:10px;border:1px solid var(--line);color:var(--dim)}
 .badge.err{color:var(--red);border-color:#5a2730}
 .badge.warn{color:var(--amber);border-color:#5a4524}
@@ -230,6 +232,29 @@ if (ev.source !== parent || !ev.data || ev.data.type !== 'planner:init') return;
 window.removeEventListener('message', onInit);
 const HUB = ev.data;
 const CATALOG = (HUB.catalogs && HUB.catalogs.star_catalog) || [];
+// The Wave Editor's waves.json (live, from the hub's context): only read here, to show each constellation's pool.
+let WAVES = (HUB.context && HUB.context.waves) || null;
+const aliasOf = c => ((CATALOG.find(x => x.id === c.catalogId) || {}).lat || '');
+/** The waves pool for a constellation alias (case ignored, as the game matches it), or undefined. */
+const poolFor = alias => WAVES && Array.isArray(WAVES.pools) && alias ? WAVES.pools.find(l => (l.constellation || '').toLowerCase() === alias.toLowerCase()) : undefined;
+/** The Waves row of a phase card: the current constellation's pool, or the fallback in amber, and Edit pool. */
+function wavesRow(p){
+  const c = p.pool[p.cur]; if (!c) return '';
+  const alias = aliasOf(c), l = poolFor(alias);
+  const names = l ? (l.bundles || []).map(e => { const b = (WAVES.bundles || []).find(x => x.id === e.bundle); return b ? b.name : e.bundle; }) : [];
+  const text = !WAVES ? 'Waves not loaded' : l ? names.length + ' bundle' + (names.length === 1 ? '' : 's') + (names.length ? ': ' + names.join(', ') : '') : 'No pool (fallback)';
+  return '<div class="row"><label>Waves</label><span class="waves' + (WAVES && !l ? ' none' : '') + '" title="' + esc(text) + '">' + esc(text) + '</span>'
+    + (alias ? '<button data-wp="' + esc(alias) + '" title="Open this constellation\'s pool in the Wave Editor">Edit pool</button>' : '') + '</div>';
+}
+window.addEventListener('message', ev => {
+  if (ev.source !== parent || !ev.data || !state) return;
+  if (ev.data.type === 'planner:context') { WAVES = (ev.data.context && ev.data.context.waves) || WAVES; renderPhases(); }
+  else if (ev.data.type === 'planner:focus') {
+    const a = ((ev.data.focus || {}).constellation || '').toLowerCase(); if (!a) return;
+    state.phases.forEach((ph, i) => ph.pool.forEach((c, j) => { if (aliasOf(c).toLowerCase() === a){ state.active = i; ph.cur = j; } }));
+    sel = null; pinRoute = null; save(); render();
+  }
+});
 const SEED = [];
 
 const STORE = 'hamster.constellationPlanner.v1';
@@ -1106,6 +1131,7 @@ function renderPhases(){
     + '<div class="row"><input type="text" data-pf="name" value="' + esc(p.name) + '" style="flex:1;font-weight:600"><button data-pm="-1" title="Move left" ' + (i === 0 ? 'disabled' : '') + '>◀</button><button data-pm="1" title="Move right" ' + (i === state.phases.length - 1 ? 'disabled' : '') + '>▶</button></div>'
     + '<div class="row"><label>Theme</label><input type="text" data-pf="world" value="' + esc(p.world) + '" placeholder="e.g. opening act" style="flex:1"></div>'
     + '<div class="row" style="align-items:flex-start"><label>' + (p.pool.length > 1 ? 'Random pick' : 'Constellation') + '</label><div class="seg">' + (p.pool.length ? p.pool.map((c, j) => '<button data-pc="' + j + '" class="' + (i === state.active && j === p.cur ? 'on' : '') + '" title="Edit this one">' + esc(c.name) + (p.pool.length > 1 ? ' <span class="muted">' + chance(p, c) + '%</span>' : '') + '</button>').join('') : '<span class="muted">none: add from the library</span>') + '</div></div>'
+    + wavesRow(p)
     + '<div class="row"><label>Route ★</label><input type="number" min="2" data-pf="tMin" value="' + p.tMin + '"> to <input type="number" min="2" data-pf="tMax" value="' + p.tMax + '"></div>'
     + '<div class="row"><label>Pitstops ≥</label><input type="number" min="0" data-pf="pMin" value="' + p.pMin + '"><span class="sp" style="flex:1"></span><button data-pdel title="Remove phase">✕</button></div>'
     + '<textarea data-pf="notes" placeholder="Notes: boss idea, theme, difficulty…">' + esc(p.notes) + '</textarea>'
@@ -1115,6 +1141,7 @@ function renderPhases(){
     const i = +card.dataset.phase;
     card.onclick = e => { if (e.target.closest('input,textarea,button')) return; if (state.active !== i){ state.active = i; sel = null; pinRoute = null; save(); render(); } };
     card.querySelectorAll('[data-pf]').forEach(inp => inp.onchange = e => mutate(() => { const f = inp.dataset.pf, p = state.phases[i]; p[f] = inp.type === 'number' ? Math.max(0, +e.target.value || 0) : e.target.value; }));
+    card.querySelectorAll('[data-wp]').forEach(b => b.onclick = () => parent.postMessage({ type:'hub:open', target:'waves', focus:{ pool:b.dataset.wp } }, '*'));
     card.querySelectorAll('[data-pc]').forEach(b => b.onclick = () => { state.active = i; state.phases[i].cur = +b.dataset.pc; sel = null; pinRoute = null; save(); render(); });
     card.querySelectorAll('[data-pm]').forEach(b => b.onclick = () => mutate(() => { const j = i + +b.dataset.pm; const t = state.phases[i]; state.phases[i] = state.phases[j]; state.phases[j] = t; if (state.active === i) state.active = j; else if (state.active === j) state.active = i; }));
     card.querySelector('[data-pdel]').onclick = e => { if (state.phases.length > 1) armed(e.currentTarget, () => mutate(() => { state.phases.splice(i,1); state.active = Math.min(state.active, state.phases.length - 1); sel = null; })); };
