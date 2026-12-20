@@ -16,7 +16,7 @@ function loadAjv() {
     s.crossOrigin = 'anonymous';
     s.onload = () => {
       const ajv = new window.ajv2020({ allErrors: true, strict: false });
-      for (const k of ['x-unique', 'x-catalog', 'x-index-of']) ajv.addKeyword(k);
+      for (const k of ['x-unique', 'x-match', 'x-diff', 'x-catalog', 'x-ref', 'x-index-of']) ajv.addKeyword(k);
       resolve(ajv);
     };
     s.onerror = () => { ajvPromise = null; reject(new Error('Could not load the validator from jsDelivr.')); };
@@ -33,9 +33,9 @@ function where(title, data, pointer) {
     const key = raw.replace(/~1/g, '/').replace(/~0/g, '~');
     node = node == null ? undefined : node[key];
     if (/^\d+$/.test(key)) {
-      const n = node && typeof node === 'object' ? (node.name || node.label || node.phase || node.stat || node.id) : null;
+      const n = node && typeof node === 'object' ? (node.name || node.label || node.phase || node.stat || node.id || node.pattern || node.bundle || node.constellation) : null;
       parts.push(n || `#${Number(key) + 1}`);
-    } else if (!['items', 'game', 'constellations', 'stars', 'lines'].includes(key)) parts.push(key);
+    } else if (!['items', 'game', 'constellations', 'stars', 'lines', 'patterns', 'pieces', 'bundles', 'entries', 'pools'].includes(key)) parts.push(key);
   }
   return parts.join(' › ');
 }
@@ -50,8 +50,24 @@ function say(e) {
   return e.message;
 }
 
-/** The hub's own checks: duplicate ids (x-unique) and star indexes that point past the star list (x-index-of). */
-function hubChecks(title, data, schema, out) {
+/** The hub's own checks: duplicate ids (x-unique), star indexes past the star list (x-index-of), ids that must exist
+ * in a top-level list of the same file (x-ref: "patterns") or in a catalog (x-catalog: "wave_pieces#pieces", or
+ * "star_catalog#id" when the catalog is itself a list). An empty string means "none" and passes. */
+function hubChecks(title, data, schema, out, catalogs = {}) {
+  const ids = (list, key = 'id') => new Set((Array.isArray(list) ? list : []).map(x => (x && typeof x === 'object' ? x[key] : x)));
+  const refSets = new Map();
+  const allowed = (kind, spec) => {
+    if (refSets.has(kind + spec)) return refSets.get(kind + spec);
+    let set = null;
+    if (kind === 'x-ref') set = ids(data[spec]);
+    else {
+      const [name, field] = spec.split('#');
+      const cat = catalogs[name];
+      if (cat) set = Array.isArray(cat) ? ids(cat, field) : ids(cat[field]);
+    }
+    refSets.set(kind + spec, set);
+    return set;
+  };
   const resolve = n => { for (let i = 0; n && n.$ref && i < 8; i++) n = n.$ref.slice(2).split('/').reduce((o, k) => o && o[k], schema); return n || {}; };
   const walk = (value, node, pointer, parent) => {
     node = resolve(node);
@@ -73,6 +89,11 @@ function hubChecks(title, data, schema, out) {
         if (list && Number.isInteger(v)) {
           const scope = value[list] || findUp(data, pointer, list);
           if (Array.isArray(scope) && (v < 0 || v >= scope.length)) out.push(`${where(title, data, `${pointer}/${k}`)}: points at ${list} #${v + 1}, but there are only ${scope.length}`);
+        }
+        for (const kind of ['x-ref', 'x-catalog']) {
+          const spec = child[kind] || ((node.properties || {})[k] || {})[kind];
+          const set = spec && typeof v === 'string' && v !== '' ? allowed(kind, spec) : null;
+          if (set && !set.has(v)) out.push(`${where(title, data, `${pointer}/${k}`)}: "${v}" is not ${kind === 'x-ref' ? `one of the ${spec}` : `in ${spec.split('#')[0]}`}`);
         }
         walk(v, (node.properties || {})[k], `${pointer}/${k}`, value);
       }
@@ -105,7 +126,7 @@ export async function validateAll() {
     const check = compiled.get(t.entry.schema);
     if (!check(t.data)) for (const e of check.errors.slice(0, 100)) out.push({ id, text: `${where(title, t.data, e.instancePath)} ${say(e)}` });
     const extra = [];
-    hubChecks(title, t.data, t.schema, extra);
+    hubChecks(title, t.data, t.schema, extra, t.catalogs);
     out.push(...extra.map(text => ({ id, text })));
   }
   return out;

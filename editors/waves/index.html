@@ -1,0 +1,682 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wave Editor (content hub)</title>
+<style>
+:root{
+  --bg:#0b0a12; --panel:#14121f; --panel2:#1b1829; --line:#2c2840; --text:#ece6d6; --dim:#9a93ad; --faint:#5f5874;
+  --gold:#f5c542; --red:#ff5d5d; --cyan:#4fd6d0; --orange:#ff9a3c; --violet:#b48cff; --green:#7ee07e; --amber:#ffb347;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:13px/1.45 system-ui,Segoe UI,Roboto,sans-serif}
+body{display:flex;flex-direction:column;overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit}
+button{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:4px 9px;cursor:pointer}
+button:hover{border-color:var(--dim)}
+button.on{background:#3a3150;border-color:var(--gold);color:#fff}
+button.primary{background:#3b3015;border-color:var(--gold)}
+button.danger{border-color:#5a2730;color:#ffb0b0}
+button.arm{background:#5a2730;border-color:var(--red);color:#fff}
+button:disabled{opacity:.4;cursor:default}
+input[type=text],input[type=number],select,textarea{background:#0f0d18;border:1px solid var(--line);border-radius:5px;padding:3px 6px}
+input[type=number]{width:70px}
+input:invalid{border-color:var(--red)}
+textarea{width:100%;resize:vertical;min-height:40px}
+h2{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);margin:0 0 8px}
+h3{font-size:11px;margin:12px 0 6px;color:var(--dim);text-transform:uppercase;letter-spacing:.06em}
+header{display:flex;align-items:center;gap:8px;padding:8px 14px;border-bottom:1px solid var(--line);background:#0e0c17;flex:none}
+header h1{font-size:15px;margin:0 10px 0 0;font-weight:600}
+header .sp{flex:1}
+#counts,#status{color:var(--faint);font-size:12px}
+main{flex:1;min-height:0;display:grid;grid-template-columns:250px minmax(420px,1fr) 330px}
+main>section{min-height:0;overflow:auto;padding:10px;border-right:1px solid var(--line)}
+main>section:last-child{border-right:0}
+.hidden{display:none!important}
+.list{display:flex;flex-direction:column;gap:2px}
+.li{display:flex;align-items:center;gap:8px;padding:5px 7px;border:1px solid transparent;border-radius:7px;cursor:pointer}
+.li:hover{background:var(--panel);border-color:var(--line)}
+.li.active{border-color:var(--gold);background:var(--panel)}
+.li .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.li .ct{color:var(--faint);font-size:11px}
+.li svg{flex:none;background:#100e1a;border-radius:5px}
+.row{display:flex;gap:6px;align-items:center;margin:5px 0;flex-wrap:wrap}
+.row>label{color:var(--dim);min-width:84px;font-size:12px}
+.row .hint{color:var(--faint);font-size:11px}
+.btns{display:flex;gap:5px;flex-wrap:wrap;margin:6px 0}
+#views{display:flex;flex-direction:column;gap:8px;padding:10px}
+#toolbar{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+#toolbar .sep{width:1px;height:22px;background:var(--line);margin:0 3px}
+#toolbar label{color:var(--dim);font-size:12px}
+#polarwrap{flex:1;min-height:260px;position:relative;background:radial-gradient(circle at 50% 50%,#0c0a14 0%,#171229 75%,#0c0a14 100%);border:1px solid var(--line);border-radius:10px}
+#polar,#strip{width:100%;height:100%;display:block;user-select:none;touch-action:none}
+#striphost{height:150px;flex:none;background:#0f0d18;border:1px solid var(--line);border-radius:10px;position:relative}
+.vtitle{position:absolute;top:6px;left:10px;font-size:11px;color:var(--faint);pointer-events:none;text-transform:uppercase;letter-spacing:.06em}
+#hint{color:var(--faint);font-size:11.5px}
+.kbd{display:inline-block;border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 4px;font-size:11px;color:var(--dim)}
+.palette{display:grid;grid-template-columns:1fr 1fr;gap:3px}
+.palette button{display:flex;align-items:center;gap:6px;text-align:left;padding:3px 6px;font-size:12px}
+.sw{width:11px;height:11px;border-radius:50%;flex:none;border:1px solid #0008}
+.sw.Enemy{border-radius:2px;transform:rotate(45deg) scale(.85)}
+.sw.Pickup{border-radius:2px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:9px;margin-bottom:9px}
+table.ent{width:100%;border-collapse:collapse;font-size:12px}
+table.ent th{color:var(--dim);font-weight:500;text-align:left;padding:3px 4px;border-bottom:1px solid var(--line)}
+table.ent td{padding:3px 4px;border-bottom:1px solid #1d1a2a;vertical-align:middle}
+table.ent input[type=number]{width:58px}
+.chk{list-style:none;padding:0;margin:0}
+.chk li{padding:3px 0 3px 18px;position:relative;font-size:12px;border-bottom:1px solid #1d1a2a;cursor:pointer}
+.chk li:before{position:absolute;left:2px;top:3px}
+.chk li.err:before{content:"✖";color:var(--red)}
+.chk li.warn:before{content:"▲";color:var(--amber)}
+.chk li.info:before{content:"•";color:var(--dim)}
+.chk li.ok{cursor:default}.chk li.ok:before{content:"✔";color:var(--green)}
+.muted{color:var(--faint)}
+svg text{fill:var(--faint);font-size:8px;font-family:system-ui,sans-serif}
+#polar text{font-size:5.5px}
+.piece{cursor:pointer}
+.ghost{pointer-events:none;opacity:.55}
+</style>
+</head>
+<body>
+<header>
+  <h1>Wave Editor</h1>
+  <button data-tab="patterns" class="on">Patterns</button>
+  <button data-tab="bundles">Bundles</button>
+  <button data-tab="pools">Pools</button>
+  <span class="sp"></span>
+  <span id="counts"></span>
+  <button id="undo" title="Undo (Ctrl+Z)" disabled>Undo</button>
+  <button id="redo" title="Redo (Ctrl+Shift+Z)" disabled>Redo</button>
+  <span id="status">Waiting for the hub…</span>
+</header>
+
+<!-- Patterns -->
+<main id="tab-patterns">
+  <section>
+    <h2>Patterns</h2>
+    <div class="row"><input id="psearch" type="text" placeholder="Search patterns" style="flex:1"></div>
+    <div class="btns"><button id="pnew">New</button><button id="pdup">Duplicate</button><button id="pdel" class="danger">Delete</button></div>
+    <div id="plist" class="list"></div>
+    <h3>Checks</h3>
+    <ul id="checks" class="chk"></ul>
+  </section>
+  <section id="views">
+    <div id="toolbar">
+      <button id="tselect" class="on" title="Select and drag (V)">Select</button>
+      <button id="tplace" title="Click to place the palette piece (P)">Place</button>
+      <span class="sep"></span>
+      <label>Snap angle <select id="snapa"><option value="0">off</option><option value="5">5°</option><option value="7.5">7.5°</option><option value="15" selected>15°</option><option value="22.5">22.5°</option><option value="45">45°</option></select></label>
+      <label>depth <select id="snapd"><option value="0">off</option><option value="0.25">0.25</option><option value="0.5" selected>0.5</option><option value="1">1</option><option value="2">2</option><option value="5">5</option></select></label>
+      <span class="sep"></span>
+      <button id="fit" title="Fit the depth range to the pattern">Fit</button>
+      <label>depth <input id="vmin" type="number" step="any"> to <input id="vmax" type="number" step="any"></label>
+    </div>
+    <div id="polarwrap"><div class="vtitle">Down the tunnel · near outside, far inside · 0° right, 90° top</div><svg id="polar" viewBox="-115 -115 230 230"></svg></div>
+    <div id="striphost"><div class="vtitle">Depth strip · arrival order left to right · angle up</div><svg id="strip" preserveAspectRatio="none"></svg></div>
+    <div id="hint"><span class="kbd">Shift</span>-click adds to the selection · drag empty space to box-select · <span class="kbd">←</span><span class="kbd">→</span> rotate · <span class="kbd">↑</span><span class="kbd">↓</span> depth · <span class="kbd">Ctrl</span>+<span class="kbd">D</span> duplicate · <span class="kbd">Del</span> delete · <span class="kbd">Ctrl</span>+<span class="kbd">A</span> all</div>
+  </section>
+  <section>
+    <div class="card" id="patcard"></div>
+    <div class="card"><h2>Palette</h2><div id="palette"></div></div>
+    <div class="card" id="inspector"></div>
+    <div class="card" id="shapes"></div>
+  </section>
+</main>
+
+<!-- Bundles -->
+<main id="tab-bundles" class="hidden">
+  <section>
+    <h2>Bundles</h2>
+    <div class="btns"><button id="bnew">New</button><button id="bdup">Duplicate</button><button id="bdel" class="danger">Delete</button></div>
+    <div id="blist" class="list"></div>
+  </section>
+  <section id="bform" style="grid-column:span 2"></section>
+</main>
+
+<!-- Pools -->
+<main id="tab-pools" class="hidden">
+  <section>
+    <h2>Constellation pools</h2>
+    <div class="btns"><button id="lnew">New</button><button id="ldel" class="danger">Delete</button></div>
+    <div id="llist" class="list"></div>
+  </section>
+  <section id="lform" style="grid-column:span 2"></section>
+</main>
+
+<script>
+// Content hub edition: the hub posts { type:'waves:init', data (waves.json), catalogs:{ wave_pieces } } after this page
+// says it is ready. Every edit posts { type:'waves:changed', data } back; the hub saves drafts. Fields this page does not
+// know are kept as they are. Omitted piece fields mean "the piece prefab's own value" (see waves.schema.json).
+'use strict';
+const $ = id => document.getElementById(id);
+const R_OUT = 100, R_IN = 16;          // polar view: nearest depth on the outer ring, farthest on the inner one
+const MAX_UNDO = 80;
+
+let data = null, cat = null;
+let tab = 'patterns', pi = 0, bi = 0, li = 0;
+let sel = new Set();
+let tool = 'select', placeKind = 'linear';
+let view = { dmin: 0, dmax: 10 };
+let undo = [], redo = [], postTimer = null;
+const shape = { kind: 'linear', type: 'Ring', count: 8, depth: 0, start: 0, gapWidth: 0, gapCenter: -90, from: -60, to: 60,
+  rowY: 0.5, rowSpacing: 0.6, aStep: 30, zStep: 1, zigA: -30, zigB: 30, rings: 3, twist: 15, rFrom: -180, rTo: 180,
+  zRange: 0, minGap: 10, jitterA: 0, jitterZ: 0, seed: 1, preview: false };
+
+// ---------- helpers ----------
+const r2 = v => Math.round(v * 100) / 100, r3 = v => Math.round(v * 1000) / 1000;
+const wrap = a => { a = ((a + 180) % 360 + 360) % 360 - 180; return a === -180 ? 180 : a; };
+const snap = (v, s) => s > 0 ? Math.round(v / s) * s : v;
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const slug = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'new';
+const uniqueId = (base, list, skip) => { let id = slug(base), n = 2; const taken = new Set(list.filter(x => x !== skip).map(x => x.id)); while (taken.has(id)) id = `${slug(base)}-${n++}`; return id; };
+const kindOf = id => cat.pieces.find(p => p.id === id);
+const colorOf = id => (kindOf(id) || {}).color || '#ff5d5d';
+const groupOf = id => (kindOf(id) || {}).group || 'Rock';
+const pat = () => data.patterns[pi];
+const orbit = () => cat.orbitRadius || 3;
+function mulberry(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+function el(tag, attrs = {}, kids = []) { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); for (const c of kids) e.append(c); return e; }
+
+// ---------- change tracking ----------
+function before() { undo.push(JSON.stringify(data)); if (undo.length > MAX_UNDO) undo.shift(); redo = []; }
+function changed() {
+  $('undo').disabled = !undo.length; $('redo').disabled = !redo.length;
+  $('status').textContent = 'Edited';
+  clearTimeout(postTimer);
+  postTimer = setTimeout(() => { parent.postMessage({ type: 'waves:changed', data }, '*'); $('status').textContent = 'Sent to the hub'; }, 250);
+  renderAll();
+}
+function edit(fn) { before(); fn(); changed(); }
+function step(from, to) { if (!from.length) return; to.push(JSON.stringify(data)); data = JSON.parse(from.pop()); clampIndexes(); sel = new Set([...sel].filter(i => pat() && i < pat().pieces.length)); changed(); }
+function clampIndexes() { pi = Math.min(pi, Math.max(0, data.patterns.length - 1)); bi = Math.min(bi, Math.max(0, data.bundles.length - 1)); li = Math.min(li, Math.max(0, data.pools.length - 1)); }
+
+// ---------- piece field rules ----------
+function setPiece(q, key, v) {
+  if (key === 'angle') q.angle = r2(wrap(v));
+  else if (key === 'depth') q.depth = r3(v);
+  else if (key === 'radius') { if (v === null || Math.abs(v - orbit()) < 0.0005) delete q.radius; else q.radius = r3(Math.max(0, v)); }
+  else if (key === 'spin') { const s = r2(wrap(v || 0)); if (s) q.spin = s; else delete q.spin; }
+  else if (v === undefined || v === null) delete q[key];
+  else q[key] = v;
+}
+function cleanPhase(q) { if (q.phase && !Object.keys(q.phase).length) delete q.phase; }
+function piecePos(q) { return { angle: q.angle, depth: q.depth }; }
+
+// ---------- view mapping ----------
+function fitView() {
+  const ps = pat() ? pat().pieces : [];
+  if (!ps.length) { view = { dmin: -1, dmax: 9 }; return; }
+  let mn = Math.min(...ps.map(q => q.depth)), mx = Math.max(...ps.map(q => q.depth));
+  const span = Math.max(4, mx - mn), pad = span * 0.08;
+  view = { dmin: r2(mn - pad), dmax: r2(mn - pad + span + 2 * pad) };
+}
+const span = () => Math.max(0.001, view.dmax - view.dmin);
+const polarR = d => R_OUT - (d - view.dmin) / span() * (R_OUT - R_IN);
+const polarXY = (angle, depth) => { const r = polarR(depth), a = angle * Math.PI / 180; return [r * Math.cos(a), -r * Math.sin(a)]; };
+function polarFrom(x, y) { const r = Math.hypot(x, y); return { angle: wrap(Math.atan2(-y, x) * 180 / Math.PI), depth: view.dmin + (R_OUT - r) / (R_OUT - R_IN) * span() }; }
+let stripW = 600, stripH = 150;
+const SX0 = 34, SY0 = 10;
+const stripXY = (angle, depth) => [SX0 + (depth - view.dmin) / span() * (stripW - SX0 - 10), SY0 + (180 - angle) / 360 * (stripH - SY0 - 12)];
+const stripFrom = (x, y) => ({ depth: view.dmin + (x - SX0) / (stripW - SX0 - 10) * span(), angle: wrap(180 - (y - SY0) / (stripH - SY0 - 12) * 360) });
+
+function svgPoint(svg, ev) { const p = svg.createSVGPoint(); p.x = ev.clientX; p.y = ev.clientY; return p.matrixTransform(svg.getScreenCTM().inverse()); }
+
+function glyph(kind, x, y, s, attrs = {}) {
+  const g = groupOf(kind), fill = colorOf(kind);
+  if (g === 'Enemy') return el('path', { d: `M${x} ${y - s * 1.25}L${x + s * 1.25} ${y}L${x} ${y + s * 1.25}L${x - s * 1.25} ${y}Z`, fill, ...attrs });
+  if (g === 'Pickup') return el('rect', { x: x - s, y: y - s, width: s * 2, height: s * 2, rx: s * 0.35, fill, ...attrs });
+  return el('circle', { cx: x, cy: y, r: s, fill, ...attrs });
+}
+
+// ---------- pattern views ----------
+function renderPolar() {
+  const svg = $('polar'); svg.replaceChildren();
+  for (let a = 0; a < 360; a += 15) {
+    const c = Math.cos(a * Math.PI / 180), s = -Math.sin(a * Math.PI / 180);
+    svg.append(el('line', { x1: c * R_IN, y1: s * R_IN, x2: c * (R_OUT + 4), y2: s * (R_OUT + 4), stroke: a % 45 ? '#1f1b2e' : '#2c2840', 'stroke-width': .5 }));
+    if (a % 45 === 0) { const t = el('text', { x: c * (R_OUT + 10), y: s * (R_OUT + 10) + 3, 'text-anchor': 'middle' }); t.textContent = `${wrap(a)}°`; svg.append(t); }
+  }
+  for (let k = 0; k <= 4; k++) {
+    const d = view.dmin + span() * k / 4, r = polarR(d);
+    svg.append(el('circle', { cx: 0, cy: 0, r, fill: 'none', stroke: k === 0 ? '#3a3352' : '#221e33', 'stroke-width': k === 0 ? 1 : .5 }));
+    const t = el('text', { x: 2, y: -r - 1.5 }); t.textContent = r2(d); svg.append(t);
+  }
+  const p = pat(); if (!p) return;
+  p.pieces.forEach((q, i) => {
+    const [x, y] = polarXY(q.angle, q.depth);
+    const g = el('g', { class: 'piece', 'data-i': i });
+    if (q.radius !== undefined) g.append(el('circle', { cx: x, cy: y, r: 6.2, fill: 'none', stroke: q.radius > orbit() ? '#ff9a3c' : '#4fd6d0', 'stroke-dasharray': '1.5 1.2', 'stroke-width': .8 }));
+    g.append(glyph(q.kind, x, y, 3.6, { stroke: sel.has(i) ? '#fff' : '#0009', 'stroke-width': sel.has(i) ? 1.4 : .6 }));
+    if (q.spin) { const a = (q.angle + q.spin) * Math.PI / 180; g.append(el('line', { x1: x, y1: y, x2: x + Math.cos(a) * 5.5, y2: y - Math.sin(a) * 5.5, stroke: '#fff8', 'stroke-width': .6 })); }
+    const tt = el('title'); tt.textContent = pieceLabel(q, i); g.append(tt);
+    svg.append(g);
+  });
+  for (const gq of ghosts()) { const [x, y] = polarXY(gq.angle, gq.depth); svg.append(glyph(gq.kind, x, y, 3.2, { class: 'ghost', stroke: '#fff', 'stroke-dasharray': '1 1', 'stroke-width': .6 })); }
+  if (box && box.view === 'polar') svg.append(el('rect', { ...boxRect(), fill: '#f5c54211', stroke: '#f5c542', 'stroke-width': .5 }));
+}
+function renderStrip() {
+  const svg = $('strip'), host = $('striphost');
+  stripW = host.clientWidth || 600; stripH = host.clientHeight || 150;
+  svg.setAttribute('viewBox', `0 0 ${stripW} ${stripH}`); svg.replaceChildren();
+  for (const a of [180, 90, 0, -90, -180]) { const [, y] = stripXY(a, view.dmin); svg.append(el('line', { x1: SX0, y1: y, x2: stripW - 10, y2: y, stroke: a ? '#1f1b2e' : '#2c2840' })); const t = el('text', { x: 4, y: y + 3 }); t.textContent = `${a}°`; svg.append(t); }
+  for (let k = 0; k <= 8; k++) { const d = view.dmin + span() * k / 8, [x] = stripXY(0, d); svg.append(el('line', { x1: x, y1: SY0, x2: x, y2: stripH - 12, stroke: '#1d1a2a' })); const t = el('text', { x, y: stripH - 2, 'text-anchor': 'middle' }); t.textContent = r2(d); svg.append(t); }
+  const p = pat(); if (!p) return;
+  p.pieces.forEach((q, i) => { const [x, y] = stripXY(q.angle, q.depth); const g = el('g', { class: 'piece', 'data-i': i }); g.append(glyph(q.kind, x, y, 4, { stroke: sel.has(i) ? '#fff' : '#0009', 'stroke-width': sel.has(i) ? 1.5 : .6 })); const tt = el('title'); tt.textContent = pieceLabel(q, i); g.append(tt); svg.append(g); });
+  for (const gq of ghosts()) { const [x, y] = stripXY(gq.angle, gq.depth); svg.append(glyph(gq.kind, x, y, 3.6, { class: 'ghost', stroke: '#fff', 'stroke-dasharray': '1 1' })); }
+  if (box && box.view === 'strip') svg.append(el('rect', { ...boxRect(), fill: '#f5c54211', stroke: '#f5c542' }));
+}
+function pieceLabel(q, i) { const k = kindOf(q.kind); return `${q.name || `${k ? k.label : q.kind} ${i + 1}`}\n${k ? k.label : '?' + q.kind} · ${q.angle}° · depth ${q.depth}${q.radius !== undefined ? ` · radius ${q.radius}` : ''}`; }
+
+// ---------- pointer: select, drag, box, place ----------
+let drag = null, box = null;
+function bindView(svg, from, name) {
+  svg.addEventListener('pointerdown', ev => {
+    if (!pat()) return;
+    const pt = svgPoint(svg, ev), g = ev.target.closest('.piece');
+    svg.setPointerCapture(ev.pointerId);
+    if (g) {
+      const i = +g.dataset.i;
+      if (ev.shiftKey) { sel.has(i) ? sel.delete(i) : sel.add(i); renderAll(); return; }
+      if (!sel.has(i)) sel = new Set([i]);
+      drag = { from, start: from(pt.x, pt.y), anchor: i, orig: new Map([...sel].map(j => [j, piecePos(pat().pieces[j])])), moved: false };
+      renderAll();
+    } else if (tool === 'place') {
+      const at = from(pt.x, pt.y);
+      edit(() => { const q = { kind: placeKind, angle: 0, depth: 0 }; setPiece(q, 'angle', snap(at.angle, +$('snapa').value)); setPiece(q, 'depth', snap(at.depth, +$('snapd').value)); pat().pieces.push(q); sel = new Set([pat().pieces.length - 1]); });
+    } else {
+      box = { view: name, x0: pt.x, y0: pt.y, x1: pt.x, y1: pt.y, add: ev.shiftKey, from };
+      if (!ev.shiftKey) sel.clear();
+      renderAll();
+    }
+  });
+  svg.addEventListener('pointermove', ev => {
+    const pt = svgPoint(svg, ev);
+    if (drag) {
+      const now = from(pt.x, pt.y), sa = +$('snapa').value, sd = +$('snapd').value;
+      const o = drag.orig.get(drag.anchor);
+      // An axis only moves (and snaps) once the pointer has really moved along it, so a sideways drag keeps the depth.
+      const ra = wrap(now.angle - drag.start.angle), rd = now.depth - drag.start.depth;
+      const da = Math.abs(ra) < Math.max(sa / 2, 0.5) ? 0 : snap(o.angle + ra, sa) - o.angle;
+      const dd = Math.abs(rd) < Math.max(sd / 2, span() * 0.01) ? 0 : snap(o.depth + rd, sd) - o.depth;
+      if (!drag.moved && (Math.abs(da) > 0.001 || Math.abs(dd) > 0.001)) { before(); drag.moved = true; }
+      if (drag.moved) for (const [j, p0] of drag.orig) { const q = pat().pieces[j]; setPiece(q, 'angle', p0.angle + da); setPiece(q, 'depth', p0.depth + dd); }
+      renderPolar(); renderStrip(); renderInspector();
+    } else if (box) { box.x1 = pt.x; box.y1 = pt.y; name === 'polar' ? renderPolar() : renderStrip(); }
+  });
+  const end = () => {
+    if (drag) { const moved = drag.moved; drag = null; if (moved) changed(); }
+    if (box) {
+      const r = boxRect(), toXY = name === 'polar' ? polarXY : stripXY;
+      pat().pieces.forEach((q, i) => { const [x, y] = toXY(q.angle, q.depth); if (x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height) sel.add(i); });
+      box = null; renderAll();
+    }
+  };
+  svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end);
+}
+function boxRect() { return { x: Math.min(box.x0, box.x1), y: Math.min(box.y0, box.y1), width: Math.abs(box.x1 - box.x0), height: Math.abs(box.y1 - box.y0) }; }
+
+// ---------- pattern list and pattern card ----------
+const usage = id => data.bundles.filter(b => (b.entries || []).some(e => e.pattern === id));
+function thumb(p, size = 30) {
+  const s = el('svg', { width: size, height: size, viewBox: '-110 -110 220 220' });
+  s.append(el('circle', { cx: 0, cy: 0, r: R_OUT, fill: 'none', stroke: '#2c2840', 'stroke-width': 4 }));
+  if (!p) return s;
+  const ds = p.pieces.map(q => q.depth), mn = Math.min(...ds), mx = Math.max(...ds), sp = Math.max(4, mx - mn);
+  for (const q of p.pieces) { const r = R_OUT - (q.depth - mn) / sp * (R_OUT - R_IN), a = q.angle * Math.PI / 180; s.append(el('circle', { cx: r * Math.cos(a), cy: -r * Math.sin(a), r: 9, fill: colorOf(q.kind) })); }
+  return s;
+}
+function renderPatternList() {
+  const f = $('psearch').value.trim().toLowerCase(), host = $('plist'); host.replaceChildren();
+  data.patterns.forEach((p, i) => {
+    if (f && !`${p.name} ${p.id}`.toLowerCase().includes(f)) return;
+    const d = document.createElement('div'); d.className = 'li' + (i === pi ? ' active' : '');
+    const n = usage(p.id).length;
+    d.append(thumb(p)); d.insertAdjacentHTML('beforeend', `<span class="nm" title="${esc(p.id)}">${esc(p.name)}</span><span class="ct" title="pieces · bundles using it">${p.pieces.length}${n ? '' : ' · unused'}</span>`);
+    d.onclick = () => { pi = i; sel.clear(); fitView(); renderAll(); };
+    host.append(d);
+  });
+}
+function renderPatternCard() {
+  const p = pat(), c = $('patcard');
+  if (!p) { c.innerHTML = '<h2>Pattern</h2><p class="muted">No patterns yet. Press New.</p>'; return; }
+  const used = usage(p.id).map(b => b.name).join(', ');
+  c.innerHTML = `<h2>Pattern</h2>
+    <div class="row"><label>Name</label><input id="pname" type="text" value="${esc(p.name)}" style="flex:1"></div>
+    <div class="row"><label>Id</label><input id="pid" type="text" value="${esc(p.id)}" pattern="^[a-z0-9]+(-[a-z0-9]+)*$" style="flex:1" title="kebab-case; renaming updates the bundles that use it"></div>
+    <div class="row"><label>Formation</label><input id="pform" type="checkbox" ${p.formation ? 'checked' : ''}>
+      ${p.formation ? `<input id="pfs" type="number" min="0" step="any" value="${p.formation.bonusScore ?? 0}" title="Bonus score"><input id="pfx" type="number" min="0" step="any" value="${p.formation.bonusXp ?? 0}" title="Bonus XP"><span class="hint">score · XP</span>` : '<span class="hint">clear all for a bonus</span>'}</div>
+    <div class="row"><label>Notes</label><textarea id="pnotes">${esc(p.notes || '')}</textarea></div>
+    <div class="row"><span class="hint">${p.pieces.length} pieces · ${used ? 'in ' + esc(used) : 'not in any bundle'}${p.asset ? ' · ' + esc(p.asset.split('/').pop()) : ' · new prefab on import'}</span></div>`;
+  $('pname').onchange = e => edit(() => { p.name = e.target.value.trim() || p.name; });
+  $('pid').onchange = e => { const v = e.target.value.trim(); if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(v) || data.patterns.some(x => x !== p && x.id === v)) { e.target.value = p.id; return; } edit(() => { for (const b of data.bundles) for (const en of b.entries || []) if (en.pattern === p.id) en.pattern = v; p.id = v; }); };
+  $('pform').onchange = e => edit(() => { if (e.target.checked) p.formation = { bonusScore: 500, bonusXp: 0 }; else delete p.formation; });
+  if (p.formation) { $('pfs').onchange = e => edit(() => { p.formation.bonusScore = Math.max(0, +e.target.value || 0); }); $('pfx').onchange = e => edit(() => { p.formation.bonusXp = Math.max(0, +e.target.value || 0); }); }
+  $('pnotes').onchange = e => edit(() => { const v = e.target.value.trim(); if (v) p.notes = v; else delete p.notes; });
+}
+function renderPalette() {
+  const host = $('palette'); host.replaceChildren();
+  for (const g of ['Rock', 'Enemy', 'Pickup']) {
+    const h = document.createElement('h3'); h.textContent = g === 'Rock' ? 'Asteroids' : g === 'Enemy' ? 'Enemies' : 'Pickups'; host.append(h);
+    const grid = document.createElement('div'); grid.className = 'palette';
+    for (const k of cat.pieces.filter(p => p.group === g)) {
+      const b = document.createElement('button'); b.className = k.id === placeKind ? 'on' : '';
+      b.innerHTML = `<span class="sw ${g}" style="background:${k.color}"></span>${esc(k.label)}`;
+      b.title = sel.size ? 'Click to place; Shift-click sets the selection to this kind' : 'Pick for placing and shapes';
+      b.onclick = ev => { if (ev.shiftKey && sel.size) { edit(() => { for (const i of sel) pat().pieces[i].kind = k.id; }); return; } placeKind = k.id; shape.kind = k.id; setTool('place'); renderAll(); };
+      grid.append(b);
+    }
+    host.append(grid);
+  }
+}
+
+// ---------- inspector ----------
+function optionSelect(id, list, value, placeholder) {
+  return `<select id="${id}"><option value="__default"${value === undefined ? ' selected' : ''}>${placeholder}</option><option value=""${value === '' ? ' selected' : ''}>None</option>${list.map(o => `<option value="${esc(o.id)}"${value === o.id ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select>`;
+}
+const kindSelect = (id, value) => `<select id="${id}">${['Rock', 'Enemy', 'Pickup'].map(g => `<optgroup label="${g}">${cat.pieces.filter(p => p.group === g).map(p => `<option value="${p.id}"${p.id === value ? ' selected' : ''}>${esc(p.label)}</option>`).join('')}</optgroup>`).join('')}${value && !kindOf(value) ? `<option selected value="${esc(value)}">? ${esc(value)}</option>` : ''}</select>`;
+const num = v => v === undefined ? '' : v;
+function renderInspector() {
+  const c = $('inspector'), p = pat();
+  if (!p || !sel.size) {
+    c.innerHTML = `<h2>Pattern tools</h2><p class="muted" style="margin:0 0 6px">Nothing selected: these act on the whole pattern.</p>${toolButtons()}`;
+    bindTools(); return;
+  }
+  const idx = [...sel].sort((a, b) => a - b), q = p.pieces[idx[0]];
+  if (idx.length > 1) {
+    c.innerHTML = `<h2>${idx.length} pieces</h2>
+      <div class="row"><label>Kind</label>${kindSelect('ikind', idx.every(i => p.pieces[i].kind === q.kind) ? q.kind : '')}</div>
+      <div class="row"><label>Path</label>${optionSelect('ipath', cat.paths, undefined, 'Prefab default')}</div>
+      <div class="row"><label>Affix</label>${optionSelect('iaffix', cat.affixes, undefined, 'Prefab default')}</div>${toolButtons()}`;
+    $('ikind').onchange = e => edit(() => { for (const i of idx) p.pieces[i].kind = e.target.value; });
+    $('ipath').onchange = e => edit(() => { for (const i of idx) setPiece(p.pieces[i], 'path', e.target.value === '__default' ? undefined : e.target.value); });
+    $('iaffix').onchange = e => edit(() => { for (const i of idx) setPiece(p.pieces[i], 'affix', e.target.value === '__default' ? undefined : e.target.value); });
+    bindTools(); return;
+  }
+  const k = kindOf(q.kind), ph = q.phase || {};
+  c.innerHTML = `<h2>Piece ${idx[0] + 1}</h2>
+    <div class="row"><label>Kind</label>${kindSelect('ikind', q.kind)}</div>
+    <div class="row"><label>Name</label><input id="iname" type="text" value="${esc(q.name || '')}" placeholder="${esc((k ? k.label : q.kind) + ' ' + (idx[0] + 1))}" style="flex:1"></div>
+    <div class="row"><label>Angle</label><input id="iangle" type="number" step="any" value="${q.angle}"><span class="hint">°</span><label style="min-width:0">Spin</label><input id="ispin" type="number" step="any" value="${q.spin || 0}"></div>
+    <div class="row"><label>Depth</label><input id="idepth" type="number" step="any" value="${q.depth}"></div>
+    <div class="row"><label>On orbit</label><input id="iorbit" type="checkbox" ${q.radius === undefined ? 'checked' : ''}>${q.radius === undefined ? `<span class="hint">radius ${orbit()}</span>` : `<input id="iradius" type="number" min="0" step="any" value="${q.radius}"><span class="hint">orbit is ${orbit()}</span>`}</div>
+    <div class="row"><label>Path</label>${optionSelect('ipath', cat.paths, q.path, 'Prefab default')}</div>
+    <div class="row"><label>Affix</label>${optionSelect('iaffix', cat.affixes, q.affix, 'Prefab default')}</div>
+    <div class="row"><label>Spiral speed</label><input id="ispiral" type="number" step="any" value="${num(q.spiralSpeed)}" placeholder="default"><span class="hint">spiral rocks</span></div>
+    <div class="row"><label>Phase timing</label><input id="ph0" type="number" min="0" step="any" value="${num(ph.solid)}" placeholder="solid" title="Solid seconds"><input id="ph1" type="number" min="0" step="any" value="${num(ph.phased)}" placeholder="phased" title="Phased seconds"></div>
+    <div class="row"><label></label><input id="ph2" type="number" min="0" step="any" value="${num(ph.flicker)}" placeholder="flicker" title="Flicker seconds"><input id="ph3" type="number" min="0.001" step="any" value="${num(ph.interval)}" placeholder="interval" title="Flicker interval"><span class="hint">blank = default</span></div>
+    ${toolButtons()}`;
+  $('ikind').onchange = e => edit(() => { q.kind = e.target.value; });
+  $('iname').onchange = e => edit(() => setPiece(q, 'name', e.target.value.trim() || undefined));
+  $('iangle').onchange = e => edit(() => setPiece(q, 'angle', +e.target.value || 0));
+  $('ispin').onchange = e => edit(() => setPiece(q, 'spin', +e.target.value || 0));
+  $('idepth').onchange = e => edit(() => setPiece(q, 'depth', +e.target.value || 0));
+  $('iorbit').onchange = e => edit(() => setPiece(q, 'radius', e.target.checked ? null : orbit() + 1.5));
+  if ($('iradius')) $('iradius').onchange = e => edit(() => setPiece(q, 'radius', Math.max(0, +e.target.value || 0)));
+  $('ipath').onchange = e => edit(() => setPiece(q, 'path', e.target.value === '__default' ? undefined : e.target.value));
+  $('iaffix').onchange = e => edit(() => setPiece(q, 'affix', e.target.value === '__default' ? undefined : e.target.value));
+  $('ispiral').onchange = e => edit(() => setPiece(q, 'spiralSpeed', e.target.value === '' ? undefined : +e.target.value));
+  ['solid', 'phased', 'flicker', 'interval'].forEach((key, n) => { $('ph' + n).onchange = e => edit(() => { q.phase = q.phase || {}; if (e.target.value === '') delete q.phase[key]; else q.phase[key] = Math.max(0, +e.target.value); cleanPhase(q); }); });
+  bindTools();
+}
+function toolButtons() {
+  return `<h3>${sel.size ? 'Selection' : 'All pieces'}</h3>
+    <div class="row"><input id="trot" type="number" step="any" value="45"><button id="brot">Rotate</button><button id="bmir" title="Left-right across the vertical axis">Mirror</button></div>
+    <div class="row"><input id="tshift" type="number" step="any" value="1"><button id="bshift">Shift depth</button><button id="brev" title="Nearest becomes farthest">Reverse depth</button></div>
+    <div class="btns"><button id="borbit" title="Put every piece back on the orbit">Snap to orbit</button><button id="bsnap" title="Round angle and depth to the snap settings">Snap to grid</button>${sel.size ? '<button id="bdup2">Duplicate</button><button id="bdel2" class="danger">Delete</button>' : ''}</div>`;
+}
+function targets() { const p = pat(); return sel.size ? [...sel].map(i => p.pieces[i]) : p.pieces; }
+function bindTools() {
+  if (!$('brot')) return;
+  $('brot').onclick = () => edit(() => { const a = +$('trot').value || 0; for (const q of targets()) setPiece(q, 'angle', q.angle + a); });
+  $('bmir').onclick = () => edit(() => { for (const q of targets()) { setPiece(q, 'angle', 180 - q.angle); if (q.spin) setPiece(q, 'spin', -q.spin); if (q.spiralSpeed) q.spiralSpeed = -q.spiralSpeed; } });
+  $('bshift').onclick = () => edit(() => { const d = +$('tshift').value || 0; for (const q of targets()) setPiece(q, 'depth', q.depth + d); });
+  $('brev').onclick = () => edit(() => { const t = targets(); if (!t.length) return; const mn = Math.min(...t.map(q => q.depth)), mx = Math.max(...t.map(q => q.depth)); for (const q of t) setPiece(q, 'depth', mn + mx - q.depth); });
+  $('borbit').onclick = () => edit(() => { for (const q of targets()) delete q.radius; });
+  $('bsnap').onclick = () => edit(() => { const sa = +$('snapa').value, sd = +$('snapd').value; for (const q of targets()) { setPiece(q, 'angle', snap(q.angle, sa)); setPiece(q, 'depth', snap(q.depth, sd)); } });
+  if ($('bdup2')) $('bdup2').onclick = duplicateSelection;
+  if ($('bdel2')) $('bdel2').onclick = deleteSelection;
+}
+function duplicateSelection() {
+  if (!sel.size) return;
+  edit(() => { const p = pat(), sd = +$('snapd').value || 1, start = p.pieces.length; for (const i of [...sel].sort((a, b) => a - b)) { const q = JSON.parse(JSON.stringify(p.pieces[i])); delete q.name; setPiece(q, 'depth', q.depth + sd); p.pieces.push(q); } sel = new Set(p.pieces.map((_, i) => i).filter(i => i >= start)); });
+}
+function deleteSelection() { if (!sel.size) return; edit(() => { const p = pat(); p.pieces = p.pieces.filter((_, i) => !sel.has(i)); sel.clear(); }); }
+
+// ---------- shapes (the Unity Pattern Builder's shapes) ----------
+const SHAPES = {
+  Ring: [['start', 'Start angle'], ['gapWidth', 'Gap width'], ['gapCenter', 'Gap centre']],
+  Arc: [['from', 'From angle'], ['to', 'To angle'], ['gapWidth', 'Gap width'], ['gapCenter', 'Gap centre']],
+  Row: [['rowY', 'Height above bottom'], ['rowSpacing', 'Spacing']],
+  Spiral: [['start', 'Start angle'], ['aStep', 'Angle step'], ['zStep', 'Depth step']],
+  Zigzag: [['zigA', 'Angle A'], ['zigB', 'Angle B'], ['zStep', 'Depth step']],
+  Twist: [['rings', 'Rings'], ['zStep', 'Depth step'], ['twist', 'Twist per ring'], ['start', 'Start angle'], ['gapWidth', 'Gap width'], ['gapCenter', 'Gap centre']],
+  Random: [['rFrom', 'From angle'], ['rTo', 'To angle'], ['zRange', 'Depth range'], ['minGap', 'Min gap']]
+};
+function ringAngle(i, n) {
+  if (shape.gapWidth > 0) { const st = n > 1 ? (360 - shape.gapWidth) / (n - 1) : 0; return shape.gapCenter + shape.gapWidth / 2 + st * i; }
+  return shape.start + 360 * i / n;
+}
+function arcAngle(i, n) {
+  const t = n > 1 ? i / (n - 1) : 0, { from, to, gapWidth: gw, gapCenter: gc } = shape;
+  if (gw <= 0) return from + (to - from) * t;
+  const dir = to >= from ? 1 : -1, len = Math.abs(to - from);
+  const a = Math.max(0, Math.min(len, (gc - gw / 2 - from) * dir)), b = Math.max(0, Math.min(len, (gc + gw / 2 - from) * dir));
+  const lo = Math.min(a, b), hi = Math.max(a, b), left = len - (hi - lo), s = left * t;
+  return from + dir * (s <= lo ? s : s + (hi - lo));
+}
+function ghosts() {
+  if (tab !== 'patterns' || !shape.preview || !pat()) return [];
+  const n = Math.max(1, Math.round(shape.count)), out = [], rnd = mulberry(shape.seed), R = orbit();
+  const total = shape.type === 'Twist' ? n * Math.max(1, Math.round(shape.rings)) : n;
+  const randomAngles = [];
+  for (let i = 0; i < total; i++) {
+    let angle = 0, depth = shape.depth, radius;
+    switch (shape.type) {
+      case 'Ring': angle = ringAngle(i, n); break;
+      case 'Arc': angle = arcAngle(i, n); break;
+      case 'Row': { const x = (i - (n - 1) / 2) * shape.rowSpacing, y = -R + shape.rowY; angle = Math.atan2(y, x) * 180 / Math.PI; radius = Math.hypot(x, y); break; }
+      case 'Spiral': angle = shape.start + shape.aStep * i; depth += shape.zStep * i; break;
+      case 'Zigzag': angle = i % 2 ? shape.zigB : shape.zigA; depth += shape.zStep * i; break;
+      case 'Twist': { const ring = Math.floor(i / n); angle = ringAngle(i % n, n) + shape.twist * ring; depth += shape.zStep * ring; break; }
+      case 'Random': {
+        let best = null;
+        for (let tries = 0; tries < 200; tries++) { const a = shape.rFrom + (shape.rTo - shape.rFrom) * rnd(); if (randomAngles.every(b => Math.abs(wrap(a - b)) >= shape.minGap)) { best = a; break; } }
+        if (best === null) continue;
+        randomAngles.push(best); angle = best; depth += rnd() * shape.zRange; break;
+      }
+    }
+    if (shape.type !== 'Random') { if (shape.jitterA) angle += (rnd() * 2 - 1) * shape.jitterA; if (shape.jitterZ) depth += (rnd() * 2 - 1) * shape.jitterZ; }
+    out.push({ kind: shape.kind, angle: r2(wrap(angle)), depth: r3(depth), radius });
+  }
+  return out;
+}
+function renderShapes() {
+  const c = $('shapes');
+  const fields = SHAPES[shape.type].map(([k, label]) => `<div class="row"><label>${label}</label><input data-s="${k}" type="number" step="any" value="${shape[k]}"></div>`).join('');
+  c.innerHTML = `<h2>Shapes</h2>
+    <div class="btns">${Object.keys(SHAPES).map(s => `<button data-shape="${s}" class="${s === shape.type ? 'on' : ''}">${s}</button>`).join('')}</div>
+    <div class="row"><label>Kind</label>${kindSelect('skind', shape.kind)}</div>
+    <div class="row"><label>${shape.type === 'Twist' ? 'Per ring' : 'Count'}</label><input data-s="count" type="number" min="1" step="1" value="${shape.count}"><label style="min-width:0">Depth</label><input data-s="depth" type="number" step="any" value="${shape.depth}"></div>
+    ${fields}
+    ${shape.type !== 'Random' ? `<div class="row"><label>Jitter</label><input data-s="jitterA" type="number" min="0" step="any" value="${shape.jitterA}" title="Angle, degrees either way"><input data-s="jitterZ" type="number" min="0" step="any" value="${shape.jitterZ}" title="Depth either way"></div>` : ''}
+    ${shape.type === 'Random' || shape.jitterA || shape.jitterZ ? `<div class="row"><label>Seed</label><input data-s="seed" type="number" step="1" value="${shape.seed}"><button id="sreroll">Reroll</button></div>` : ''}
+    <div class="row"><label>Preview</label><input id="sprev" type="checkbox" ${shape.preview ? 'checked' : ''}><button id="sadd" class="primary" ${pat() && shape.preview ? '' : 'disabled'}>Add ${ghosts().length || ''} to pattern</button></div>
+    <div class="row"><span class="hint">${shape.type === 'Row' ? 'A straight row off the orbit, like the builder.' : 'Matches the Unity Pattern Builder.'}</span></div>`;
+  c.querySelectorAll('[data-shape]').forEach(b => b.onclick = () => { shape.type = b.dataset.shape; shape.preview = true; renderShapes(); renderPolar(); renderStrip(); });
+  c.querySelectorAll('[data-s]').forEach(i => i.onchange = () => { const k = i.dataset.s; let v = +i.value || 0; shape.preview = true; if (k === 'count' || k === 'rings') v = Math.max(1, Math.round(v)); if (k === 'minGap' || k === 'jitterA' || k === 'jitterZ') v = Math.max(0, v); shape[k] = v; renderShapes(); renderPolar(); renderStrip(); });
+  $('skind').onchange = e => { shape.kind = e.target.value; shape.preview = true; renderPolar(); renderStrip(); };
+  $('sprev').onchange = e => { shape.preview = e.target.checked; renderPolar(); renderStrip(); };
+  if ($('sreroll')) $('sreroll').onclick = () => { shape.seed = Math.floor(Math.random() * 1e6); renderShapes(); renderPolar(); renderStrip(); };
+  $('sadd').onclick = () => { const add = ghosts(); if (!add.length) return; edit(() => { const p = pat(), start = p.pieces.length; for (const g of add) { const q = { kind: g.kind, angle: 0, depth: 0 }; setPiece(q, 'angle', g.angle); if (g.radius !== undefined) setPiece(q, 'radius', g.radius); setPiece(q, 'depth', g.depth); p.pieces.push(q); } sel = new Set(p.pieces.map((_, i) => i).filter(i => i >= start)); }); shape.preview = false; fitView(); renderAll(); };
+}
+
+// ---------- checks ----------
+function problems() {
+  const out = [], ids = new Map();
+  data.patterns.forEach((p, i) => {
+    if (ids.has(p.id)) out.push(['err', `Pattern id "${p.id}" is used twice`, () => go('patterns', i)]); ids.set(p.id, i);
+    if (!p.pieces.length) out.push(['warn', `${p.name} has no pieces`, () => go('patterns', i)]);
+    p.pieces.forEach((q, j) => {
+      if (!kindOf(q.kind)) out.push(['err', `${p.name}: piece ${j + 1} kind "${q.kind}" is not in the catalog`, () => go('patterns', i, j)]);
+      if (q.path && !cat.paths.some(o => o.id === q.path)) out.push(['err', `${p.name}: piece ${j + 1} path "${q.path}" is unknown`, () => go('patterns', i, j)]);
+      if (q.affix && !cat.affixes.some(o => o.id === q.affix)) out.push(['err', `${p.name}: piece ${j + 1} affix "${q.affix}" is unknown`, () => go('patterns', i, j)]);
+    });
+  });
+  const bids = new Set();
+  data.bundles.forEach((b, i) => {
+    if (bids.has(b.id)) out.push(['err', `Bundle id "${b.id}" is used twice`, () => go('bundles', i)]); bids.add(b.id);
+    if (!(b.entries || []).length) out.push(['err', `Bundle ${b.name} has no patterns`, () => go('bundles', i)]);
+    for (const e of b.entries || []) if (!data.patterns.some(p => p.id === e.pattern)) out.push(['err', `Bundle ${b.name} uses missing pattern "${e.pattern}"`, () => go('bundles', i)]);
+    if (b.count && b.count.min > b.count.max) out.push(['warn', `Bundle ${b.name}: count min is above max`, () => go('bundles', i)]);
+    if (b.gap && b.gap.min > b.gap.max) out.push(['warn', `Bundle ${b.name}: gap min is above max`, () => go('bundles', i)]);
+  });
+  const cons = new Set();
+  data.pools.forEach((l, i) => {
+    if (cons.has(l.constellation)) out.push(['err', `Two pools for "${l.constellation || 'fallback'}"`, () => go('pools', i)]); cons.add(l.constellation);
+    if (!(l.bundles || []).length) out.push(['err', `Pool ${l.constellation || 'fallback'} has no bundles`, () => go('pools', i)]);
+    for (const e of l.bundles || []) if (!data.bundles.some(b => b.id === e.bundle)) out.push(['err', `Pool ${l.constellation || 'fallback'} uses missing bundle "${e.bundle}"`, () => go('pools', i)]);
+  });
+  if (!data.pools.some(l => l.constellation === '')) out.push(['warn', 'No fallback pool (empty constellation)', () => go('pools', 0)]);
+  return out;
+}
+function go(t, i, j) { setTab(t); if (t === 'patterns') { pi = i; sel = j === undefined ? new Set() : new Set([j]); fitView(); } else if (t === 'bundles') bi = i; else li = i; renderAll(); }
+function renderChecks() {
+  const host = $('checks'); host.replaceChildren(); const list = problems();
+  if (!list.length) host.innerHTML = '<li class="ok">No problems</li>';
+  for (const [lv, text, fn] of list.slice(0, 60)) { const li = document.createElement('li'); li.className = lv; li.textContent = text; li.onclick = fn; host.append(li); }
+}
+
+// ---------- bundles ----------
+function renderBundles() {
+  const host = $('blist'); host.replaceChildren();
+  data.bundles.forEach((b, i) => { const d = document.createElement('div'); d.className = 'li' + (i === bi ? ' active' : ''); const n = data.pools.filter(l => (l.bundles || []).some(e => e.bundle === b.id)).length; d.innerHTML = `<span class="nm" title="${esc(b.id)}">${esc(b.name)}</span><span class="ct">${(b.entries || []).length} · ${n ? n + ' pool' + (n > 1 ? 's' : '') : 'unused'}</span>`; d.onclick = () => { bi = i; renderAll(); }; host.append(d); });
+  const b = data.bundles[bi], f = $('bform');
+  if (!b) { f.innerHTML = '<p class="muted">No bundles yet. Press New.</p>'; return; }
+  const sorted = [...data.patterns].sort((x, y) => x.name.localeCompare(y.name));
+  f.innerHTML = `<div class="card"><h2>Bundle</h2>
+    <div class="row"><label>Name</label><input id="bname" type="text" value="${esc(b.name)}" style="width:240px"><label style="min-width:0">Id</label><input id="bid" type="text" value="${esc(b.id)}" pattern="^[a-z0-9]+(-[a-z0-9]+)*$" title="renaming updates the pools that use it"></div>
+    <div class="row"><label>Patterns per run</label><input id="bcmin" type="number" min="1" step="1" value="${b.count.min}"> to <input id="bcmax" type="number" min="1" step="1" value="${b.count.max}"></div>
+    <div class="row"><label>Gap (s)</label><input id="bgmin" type="number" min="0" step="any" value="${b.gap.min}"> to <input id="bgmax" type="number" min="0" step="any" value="${b.gap.max}"></div>
+    <div class="row"><label>Clear points</label><input id="bclear" type="number" min="0" step="any" value="${b.clearPoints ?? 0}"><label style="min-width:0">Perfect bonus</label><input id="bperf" type="number" min="0" step="any" value="${b.perfectBonus ?? 0}"></div>
+    <div class="row"><span class="hint">${b.asset ? esc(b.asset.split('/').pop()) : 'new asset on import'}</span></div></div>
+    <div class="card"><h2>Patterns in the bundle</h2>
+    <table class="ent"><tr><th></th><th>Pattern</th><th>Weight</th><th>Rotate</th><th>Step °</th><th>Mirror</th><th></th></tr>
+    ${(b.entries || []).map((e, k) => `<tr><td data-th="${k}"></td><td><select data-e="${k}" data-f="pattern">${sorted.map(p => `<option value="${esc(p.id)}"${p.id === e.pattern ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}${data.patterns.some(p => p.id === e.pattern) ? '' : `<option selected value="${esc(e.pattern)}">? ${esc(e.pattern)}</option>`}</select></td>
+      <td><input data-e="${k}" data-f="weight" type="number" min="0" step="any" value="${e.weight}"></td>
+      <td><input data-e="${k}" data-f="rotate" type="checkbox" ${e.rotate ? 'checked' : ''}></td>
+      <td><input data-e="${k}" data-f="rotationStep" type="number" min="0" step="any" value="${e.rotationStep ?? 0}"></td>
+      <td><input data-e="${k}" data-f="mirror" type="number" min="0" max="1" step="0.05" value="${e.mirror ?? 0}"></td>
+      <td><button data-del="${k}" class="danger" title="Remove">✕</button> <button data-open="${k}" title="Open the pattern">Open</button></td></tr>`).join('')}
+    </table><div class="btns"><button id="badd">Add pattern</button></div></div>`;
+  (b.entries || []).forEach((e, k) => f.querySelector(`[data-th="${k}"]`).append(thumb(data.patterns.find(p => p.id === e.pattern), 34)));
+  $('bname').onchange = e => edit(() => { b.name = e.target.value.trim() || b.name; });
+  $('bid').onchange = e => { const v = e.target.value.trim(); if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(v) || data.bundles.some(x => x !== b && x.id === v)) { e.target.value = b.id; return; } edit(() => { for (const l of data.pools) for (const en of l.bundles || []) if (en.bundle === b.id) en.bundle = v; b.id = v; }); };
+  const intIn = (id, set) => $(id).onchange = e => edit(() => set(Math.max(1, Math.round(+e.target.value || 1))));
+  const numIn = (id, set) => $(id).onchange = e => edit(() => set(Math.max(0, +e.target.value || 0)));
+  intIn('bcmin', v => b.count.min = v); intIn('bcmax', v => b.count.max = v);
+  numIn('bgmin', v => b.gap.min = v); numIn('bgmax', v => b.gap.max = v);
+  numIn('bclear', v => b.clearPoints = v); numIn('bperf', v => b.perfectBonus = v);
+  f.querySelectorAll('[data-e]').forEach(inp => inp.onchange = () => edit(() => { const en = b.entries[+inp.dataset.e], k = inp.dataset.f; en[k] = k === 'pattern' ? inp.value : k === 'rotate' ? inp.checked : k === 'mirror' ? Math.min(1, Math.max(0, +inp.value || 0)) : Math.max(0, +inp.value || 0); }));
+  f.querySelectorAll('[data-del]').forEach(x => x.onclick = () => edit(() => b.entries.splice(+x.dataset.del, 1)));
+  f.querySelectorAll('[data-open]').forEach(x => x.onclick = () => { const i = data.patterns.findIndex(p => p.id === b.entries[+x.dataset.open].pattern); if (i >= 0) go('patterns', i); });
+  $('badd').onclick = () => { if (!data.patterns.length) return; edit(() => { b.entries = b.entries || []; b.entries.push({ pattern: (data.patterns[pi] || data.patterns[0]).id, weight: 1, rotate: true, rotationStep: 45, mirror: 0 }); }); };
+}
+
+// ---------- pools ----------
+function renderPools() {
+  const host = $('llist'); host.replaceChildren();
+  data.pools.forEach((l, i) => { const d = document.createElement('div'); d.className = 'li' + (i === li ? ' active' : ''); d.innerHTML = `<span class="nm">${l.constellation ? esc(l.constellation) : '<i>Fallback</i>'}</span><span class="ct">${(l.bundles || []).length} bundles</span>`; d.onclick = () => { li = i; renderAll(); }; host.append(d); });
+  const l = data.pools[li], f = $('lform');
+  if (!l) { f.innerHTML = '<p class="muted">No pools yet. Press New.</p>'; return; }
+  f.innerHTML = `<div class="card"><h2>Pool</h2>
+    <div class="row"><label>Constellation</label><input id="lcon" type="text" value="${esc(l.constellation)}" placeholder="empty = fallback" style="width:220px"><span class="hint">the constellation's alias, e.g. Lepus</span></div>
+    <div class="row"><label>No-repeat</label><input id="lnr" type="number" min="0" step="1" value="${l.noRepeat ?? 0}"><span class="hint">bundles before one can come back</span></div>
+    <div class="row"><span class="hint">${l.asset ? esc(l.asset.split('/').pop()) : 'new asset on import'}</span></div></div>
+    <div class="card"><h2>Bundles in the pool</h2><table class="ent"><tr><th>Bundle</th><th>Weight</th><th></th></tr>
+    ${(l.bundles || []).map((e, k) => `<tr><td><select data-e="${k}">${data.bundles.map(b => `<option value="${esc(b.id)}"${b.id === e.bundle ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}${data.bundles.some(b => b.id === e.bundle) ? '' : `<option selected value="${esc(e.bundle)}">? ${esc(e.bundle)}</option>`}</select></td>
+      <td><input data-w="${k}" type="number" min="0" step="any" value="${e.weight}"></td><td><button data-del="${k}" class="danger">✕</button></td></tr>`).join('')}
+    </table><div class="btns"><button id="ladd">Add bundle</button></div></div>`;
+  $('lcon').onchange = e => { const v = e.target.value.trim(); if (data.pools.some(x => x !== l && x.constellation === v)) { e.target.value = l.constellation; return; } edit(() => { l.constellation = v; }); };
+  $('lnr').onchange = e => edit(() => { l.noRepeat = Math.max(0, Math.round(+e.target.value || 0)); });
+  f.querySelectorAll('[data-e]').forEach(s => s.onchange = () => edit(() => { l.bundles[+s.dataset.e].bundle = s.value; }));
+  f.querySelectorAll('[data-w]').forEach(s => s.onchange = () => edit(() => { l.bundles[+s.dataset.w].weight = Math.max(0, +s.value || 0); }));
+  f.querySelectorAll('[data-del]').forEach(x => x.onclick = () => edit(() => l.bundles.splice(+x.dataset.del, 1)));
+  $('ladd').onclick = () => { if (!data.bundles.length) return; edit(() => { l.bundles = l.bundles || []; l.bundles.push({ bundle: data.bundles[0].id, weight: 1 }); }); };
+}
+
+// ---------- list buttons (delete asks by a second click: the sandbox has no dialogs) ----------
+function armed(btn, action) {
+  btn.onclick = () => {
+    if (btn.classList.contains('arm')) { btn.classList.remove('arm'); btn.textContent = 'Delete'; action(); return; }
+    btn.classList.add('arm'); btn.textContent = 'Click again';
+    setTimeout(() => { btn.classList.remove('arm'); btn.textContent = 'Delete'; }, 2500);
+  };
+}
+function bindLists() {
+  $('pnew').onclick = () => edit(() => { data.patterns.push({ id: uniqueId('new-pattern', data.patterns), name: 'New Pattern', pieces: [] }); pi = data.patterns.length - 1; sel.clear(); fitView(); });
+  $('pdup').onclick = () => { const p = pat(); if (!p) return; edit(() => { const c = JSON.parse(JSON.stringify(p)); delete c.asset; c.name = p.name + ' Copy'; c.id = uniqueId(c.name, data.patterns); data.patterns.splice(pi + 1, 0, c); pi++; sel.clear(); }); };
+  armed($('pdel'), () => { const p = pat(); if (!p) return; edit(() => { for (const b of data.bundles) b.entries = (b.entries || []).filter(e => e.pattern !== p.id); data.patterns.splice(pi, 1); clampIndexes(); sel.clear(); fitView(); }); });
+  $('bnew').onclick = () => edit(() => { data.bundles.push({ id: uniqueId('new-bundle', data.bundles), name: 'New Bundle', count: { min: 3, max: 4 }, gap: { min: 0.5, max: 1.5 }, clearPoints: 150, perfectBonus: 75, entries: [] }); bi = data.bundles.length - 1; });
+  $('bdup').onclick = () => { const b = data.bundles[bi]; if (!b) return; edit(() => { const c = JSON.parse(JSON.stringify(b)); delete c.asset; c.name = b.name + ' Copy'; c.id = uniqueId(c.name, data.bundles); data.bundles.splice(bi + 1, 0, c); bi++; }); };
+  armed($('bdel'), () => { const b = data.bundles[bi]; if (!b) return; edit(() => { for (const l of data.pools) l.bundles = (l.bundles || []).filter(e => e.bundle !== b.id); data.bundles.splice(bi, 1); clampIndexes(); }); });
+  $('lnew').onclick = () => edit(() => { let n = 1, name = 'NewConstellation'; while (data.pools.some(l => l.constellation === name)) name = 'NewConstellation' + ++n; data.pools.push({ constellation: name, noRepeat: 1, bundles: [] }); li = data.pools.length - 1; });
+  armed($('ldel'), () => { if (!data.pools[li]) return; edit(() => { data.pools.splice(li, 1); clampIndexes(); }); });
+}
+
+// ---------- shell ----------
+function setTab(t) { tab = t; document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === t)); for (const n of ['patterns', 'bundles', 'pools']) $('tab-' + n).classList.toggle('hidden', n !== t); }
+function setTool(t) { tool = t; $('tselect').classList.toggle('on', t === 'select'); $('tplace').classList.toggle('on', t === 'place'); $('polar').style.cursor = $('strip').style.cursor = t === 'place' ? 'crosshair' : 'default'; }
+function renderAll() {
+  if (!data) return;
+  $('counts').textContent = `${data.patterns.length} patterns · ${data.bundles.length} bundles · ${data.pools.length} pools`;
+  $('vmin').value = view.dmin; $('vmax').value = view.dmax;
+  if (tab === 'patterns') { renderPatternList(); renderPatternCard(); renderPalette(); renderInspector(); renderShapes(); renderPolar(); renderStrip(); renderChecks(); }
+  else if (tab === 'bundles') renderBundles(); else renderPools();
+}
+function onKey(ev) {
+  if (!data) return;
+  const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName);
+  const mod = ev.ctrlKey || ev.metaKey, k = ev.key.toLowerCase();
+  if (mod && k === 'z' && !typing) { ev.preventDefault(); ev.shiftKey ? step(redo, undo) : step(undo, redo); return; }
+  if (mod && k === 'y' && !typing) { ev.preventDefault(); step(redo, undo); return; }
+  if (typing || tab !== 'patterns' || !pat()) return;
+  if (mod && k === 'a') { ev.preventDefault(); sel = new Set(pat().pieces.map((_, i) => i)); renderAll(); }
+  else if (mod && k === 'd') { ev.preventDefault(); duplicateSelection(); }
+  else if (k === 'delete' || k === 'backspace') { ev.preventDefault(); deleteSelection(); }
+  else if (k === 'escape') { sel.clear(); setTool('select'); renderAll(); }
+  else if (k === 'v') setTool('select');
+  else if (k === 'p') setTool('place');
+  else if (sel.size && k.startsWith('arrow')) {
+    ev.preventDefault();
+    const sa = +$('snapa').value || 1, sd = +$('snapd').value || 0.1, m = ev.shiftKey ? 5 : 1;
+    edit(() => { for (const i of sel) { const q = pat().pieces[i]; if (k === 'arrowleft') setPiece(q, 'angle', q.angle + sa * m); if (k === 'arrowright') setPiece(q, 'angle', q.angle - sa * m); if (k === 'arrowup') setPiece(q, 'depth', q.depth + sd * m); if (k === 'arrowdown') setPiece(q, 'depth', q.depth - sd * m); } });
+  }
+}
+
+window.addEventListener('message', ev => {
+  if (ev.source !== parent || !ev.data || ev.data.type !== 'waves:init') return; // sandboxed: the page has no origin of its own
+  const c = (ev.data.catalogs || {}).wave_pieces || ev.data.catalog;
+  if (!c || !ev.data.data) { $('status').textContent = 'The hub sent no waves data or piece catalog.'; return; }
+  cat = c; data = JSON.parse(JSON.stringify(ev.data.data));
+  for (const k of ['patterns', 'bundles', 'pools']) data[k] = data[k] || [];
+  undo = []; redo = []; pi = 0; bi = 0; li = 0; sel.clear();
+  placeKind = shape.kind = (cat.pieces[0] || {}).id || 'linear';
+  fitView(); $('status').textContent = 'Loaded'; renderAll();
+});
+document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { setTab(b.dataset.tab); renderAll(); });
+$('tselect').onclick = () => setTool('select'); $('tplace').onclick = () => setTool('place');
+$('fit').onclick = () => { fitView(); renderAll(); };
+$('vmin').onchange = $('vmax').onchange = () => { const a = +$('vmin').value, b = +$('vmax').value; if (b > a) view = { dmin: a, dmax: b }; renderAll(); };
+$('psearch').oninput = renderPatternList;
+$('undo').onclick = () => step(undo, redo); $('redo').onclick = () => step(redo, undo);
+document.addEventListener('keydown', onKey);
+new ResizeObserver(() => { if (data && tab === 'patterns') renderStrip(); }).observe($('striphost'));
+bindView($('polar'), (x, y) => polarFrom(x, y), 'polar');
+bindView($('strip'), (x, y) => stripFrom(x, y), 'strip');
+bindLists();
+parent.postMessage({ type: 'waves:ready' }, '*');
+</script>
+</body>
+</html>
