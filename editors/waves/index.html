@@ -126,6 +126,8 @@ svg text{fill:var(--faint);font-size:8px;font-family:system-ui,sans-serif}
       <label>Snap angle <select id="snapa"><option value="0">off</option><option value="5">5°</option><option value="7.5">7.5°</option><option value="15" selected>15°</option><option value="22.5">22.5°</option><option value="45">45°</option></select></label>
       <label>depth <select id="snapd"><option value="0">off</option><option value="0.25">0.25</option><option value="0.5" selected>0.5</option><option value="1">1</option><option value="2">2</option><option value="5">5</option></select></label>
       <span class="sep"></span>
+      <button id="vchart" class="on" title="Angle × depth chart: near outside, far inside. Dots are drawn at their true width round the orbit">Chart</button><button id="vcam" title="What the game camera sees as the pattern's front reaches your ship (select only; drag in Chart)">Camera</button>
+      <span class="sep"></span>
       <button id="fit" title="Fit the depth range to the pattern">Fit</button>
       <label>depth <input id="vmin" type="number" step="any"> to <input id="vmax" type="number" step="any"></label>
       <span class="sep"></span>
@@ -182,11 +184,14 @@ const SPARKLE_COUNT = 4, SPARKLE_MS = 600;         // cream four-point stars
 const UNDO_MS = 6000;                              // Undo offer after a delete
 const STAR_COLOR = '#fff3d6';
 const LOOP_GAP_S = 0.6;                            // pause before the play preview loops
-const PERSPECTIVE = 0.35;                          // on-screen size at the spawn plane, relative to the player's ring
 const DENSITY_BIN_S = 0.25;                        // estimate bar: arrivals are counted per quarter second
 const TUNNEL_STEP = 5;                             // play preview: world units between the scrolling tunnel rings
 const ZONE_COLOR = '#ff7a3c', ZONE_STEP = 3;       // chase range zone: colour, angle step of its outline (°)
 const RANGE_MAX = 40;                              // chase range slider maximum (units)
+const FOOT_FALLBACK = 0.7, DOT_MIN = 2.5;          // true-size dots: width when the catalog has none, smallest drawn radius
+const OVERLAP_SHARE = 0.9;                         // pieces overlap when their centres are closer than this × their average width
+const OVERLAP_COLOR = '#ff4d4d';
+let viewMode = localStorage.getItem('waves.viewMode') === 'camera' ? 'camera' : 'chart';  // polar view: chart or game camera
 let shipSpeed = 50;                                // play preview and estimates
 let play = null;                                   // { t0 } while the preview runs
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -216,6 +221,34 @@ const colorOf = id => (kindOf(id) || {}).color || '#ff5d5d';
 const groupOf = id => (kindOf(id) || {}).group || 'Rock';
 const pat = () => data.patterns[pi];
 const orbit = () => cat.orbitRadius || 3;
+// The game camera (catalog "view"; before the game exports it: camera -11, player -4, depth x1).
+const camView = () => { const v = cat.view || {}; return { cameraZ: v.cameraZ ?? -11, playerZ: v.playerZ ?? -4, depthScale: v.depthScale ?? 1 }; };
+/** World units per pattern depth unit (OrbitSettings patternDepthScale). */
+const zScale = () => camView().depthScale;
+/** A piece's true width in pattern units: its prefab footprint times its size. */
+const footOf = q => ((kindOf(q.kind) || {}).footprint ?? FOOT_FALLBACK) * (q.size ?? 1);
+/** On-screen scale of something dist units beyond the player's plane, seen from the game camera (1 at the player). */
+const persp = dist => { const v = camView(), n = Math.max(0.5, v.playerZ - v.cameraZ); return n / Math.max(n * 0.05, n + dist); };
+/** Chart-view dot radius: the piece's true angular width drawn at a ring of radius ringR. */
+const dotR = (q, ringR) => Math.max(DOT_MIN, ringR * footOf(q) / 2 / orbit());
+/** Indices of pieces whose bodies overlap in the game (3D centres closer than their average width; depth × zScale). */
+function overlaps(p) {
+  const zs = zScale(), R = orbit(), out = new Set();
+  const pts = p.pieces.map(q => { const r = q.radius ?? R, a = q.angle * Math.PI / 180; return [r * Math.cos(a), r * Math.sin(a), q.depth * zs, footOf(q)]; });
+  for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) {
+    const a = pts[i], b = pts[j], lim = (a[3] + b[3]) / 2 * OVERLAP_SHARE, dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
+    if (dx * dx + dy * dy + dz * dz < lim * lim) { out.add(i); out.add(j); }
+  }
+  return out;
+}
+/** Where the game camera shows a piece when the pattern's front layer is at the player: [x, y, on-screen scale]. */
+function camXY(q, dmin) {
+  const s = persp((q.depth - dmin) * zScale()), r = R_OUT * (q.radius ?? orbit()) / orbit() * s, a = q.angle * Math.PI / 180;
+  return [r * Math.cos(a), -r * Math.sin(a), s];
+}
+const frontDepth = p => p && p.pieces.length ? Math.min(...p.pieces.map(q => q.depth)) : 0;
+/** A piece's point in the polar view for the current mode. */
+const polarPos = q => viewMode === 'camera' ? camXY(q, frontDepth(pat())).slice(0, 2) : polarXY(q.angle, q.depth);
 function mulberry(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 function el(tag, attrs = {}, kids = []) { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); for (const c of kids) e.append(c); return e; }
 
@@ -238,6 +271,7 @@ function setPiece(q, key, v) {
   else if (key === 'depth') q.depth = r3(v);
   else if (key === 'radius') { if (v === null || Math.abs(v - orbit()) < 0.0005) delete q.radius; else q.radius = r3(Math.max(0, v)); }
   else if (key === 'spin') { const s = r2(wrap(v || 0)); if (s) q.spin = s; else delete q.spin; }
+  else if (key === 'size') { if (v === undefined || v === null || Math.abs(v - 1) < 0.0005) delete q.size; else q.size = r3(Math.min(3, Math.max(0.2, v))); }
   else if (v === undefined || v === null) delete q[key];
   else q[key] = v;
 }
@@ -311,6 +345,8 @@ function drawZone(svg, q, xy, dLo, dHi, ring) {
 // ---------- pattern views ----------
 function renderPolar() {
   if (play) { renderPlay(); return; }
+  $('polarwrap').querySelector('.vtitle').textContent = viewMode === 'camera' ? 'Game camera · the pattern as its front reaches your ship · far pieces smaller and nearer the middle' : 'Down the tunnel · near outside, far inside · 0° right, 90° top · true widths';
+  if (viewMode === 'camera') { renderCamera(); return; }
   $('playinfo').textContent = '';
   const svg = $('polar'); svg.replaceChildren();
   for (let a = 0; a < 360; a += 15) {
@@ -327,20 +363,48 @@ function renderPolar() {
   svg.append(el('defs', {}, [el('filter', { id: 'lift', x: '-80%', y: '-80%', width: '260%', height: '260%' }, [el('feDropShadow', { dx: 0, dy: 1.6, stdDeviation: 1.4, 'flood-color': '#000', 'flood-opacity': .75 })])]));
   const zq = zonePiece(); if (zq) { const k = span() / (R_OUT - R_IN); drawZone(svg, zq, polarXY, view.dmin - (112 - R_OUT) * k, view.dmin + R_OUT * k, true); }
   if (drag && drag.moved) snapGuidesPolar(svg, p.pieces[drag.anchor]);
+  const ov = overlaps(p);
   p.pieces.forEach((q, i) => {
-    const [x, y] = polarXY(q.angle, q.depth);
+    const [x, y] = polarXY(q.angle, q.depth), dr = dotR(q, polarR(q.depth));
     const near = Math.min(1, Math.max(0, 1 - (q.depth - view.dmin) / span()));
     const lifted = drag && drag.moved && drag.orig.has(i), scale = lifted ? LIFT_SCALE : settleScale(i);
     const g = el('g', { class: 'piece', 'data-i': i, opacity: sel.has(i) || lifted ? 1 : CUE_MIN_ALPHA + (1 - CUE_MIN_ALPHA) * near });
     if (lifted) g.setAttribute('filter', 'url(#lift)');
-    if (q.radius !== undefined) g.append(el('circle', { cx: x, cy: y, r: 6.2, fill: 'none', stroke: q.radius > orbit() ? '#ff9a3c' : '#4fd6d0', 'stroke-dasharray': '1.5 1.2', 'stroke-width': .8 }));
-    g.append(glyph(q.kind, x, y, 3.6 * (CUE_MIN_SIZE + (1 - CUE_MIN_SIZE) * near) * scale, { stroke: sel.has(i) ? '#fff' : '#0009', 'stroke-width': sel.has(i) ? 1.4 : .6 }));
-    if (q.spin) { const a = (q.angle + q.spin) * Math.PI / 180; g.append(el('line', { x1: x, y1: y, x2: x + Math.cos(a) * 5.5, y2: y - Math.sin(a) * 5.5, stroke: '#fff8', 'stroke-width': .6 })); }
+    if (q.radius !== undefined) g.append(el('circle', { cx: x, cy: y, r: dr + 2.6, fill: 'none', stroke: q.radius > orbit() ? '#ff9a3c' : '#4fd6d0', 'stroke-dasharray': '1.5 1.2', 'stroke-width': .8 }));
+    g.append(glyph(q.kind, x, y, dr * scale, pieceStroke(i, ov)));
+    if (q.spin) { const a = (q.angle + q.spin) * Math.PI / 180; g.append(el('line', { x1: x, y1: y, x2: x + Math.cos(a) * (dr + 2), y2: y - Math.sin(a) * (dr + 2), stroke: '#fff8', 'stroke-width': .6 })); }
     const tt = el('title'); tt.textContent = pieceLabel(q, i); g.append(tt);
     svg.append(g);
   });
-  for (const gq of ghosts()) { const [x, y] = polarXY(gq.angle, gq.depth); svg.append(glyph(gq.kind, x, y, 3.2, { class: 'ghost', stroke: '#fff', 'stroke-dasharray': '1 1', 'stroke-width': .6 })); }
+  for (const gq of ghosts()) { const [x, y] = polarXY(gq.angle, gq.depth); svg.append(glyph(gq.kind, x, y, dotR(gq, polarR(gq.depth)), { class: 'ghost', stroke: '#fff', 'stroke-dasharray': '1 1', 'stroke-width': .6 })); }
   if (box && box.view === 'polar') svg.append(el('rect', { ...boxRect(), fill: '#f5c54211', stroke: '#f5c542', 'stroke-width': .5 }));
+}
+/** Outline of a piece: white when selected, red when it overlaps another, dark otherwise. */
+const pieceStroke = (i, ov) => sel.has(i) ? { stroke: '#fff', 'stroke-width': 1.4 } : ov.has(i) ? { stroke: OVERLAP_COLOR, 'stroke-width': 1.2 } : { stroke: '#0009', 'stroke-width': .6 };
+/** The polar view in Camera mode: the game camera's picture as the front layer reaches the player, far pieces first. */
+function renderCamera() {
+  const svg = $('polar'); svg.replaceChildren();
+  const p = pat(), zs = zScale(), d0 = frontDepth(p);
+  for (let a = 0; a < 360; a += 45) { const c = Math.cos(a * Math.PI / 180), s = -Math.sin(a * Math.PI / 180); svg.append(el('line', { x1: 0, y1: 0, x2: c * (R_OUT + 4), y2: s * (R_OUT + 4), stroke: '#1f1b2e', 'stroke-width': .5 })); const t = el('text', { x: c * (R_OUT + 10), y: s * (R_OUT + 10) + 3, 'text-anchor': 'middle' }); t.textContent = `${wrap(a)}°`; svg.append(t); }
+  for (let k = 0; k <= 4; k++) {
+    const d = view.dmin + span() * k / 4; if (d < d0) continue;
+    const r = R_OUT * persp((d - d0) * zs);
+    svg.append(el('circle', { cx: 0, cy: 0, r, fill: 'none', stroke: '#2c2840', 'stroke-width': .5, 'stroke-dasharray': '2 2' }));
+    const t = el('text', { x: 2, y: -r - 1.5 }); t.textContent = r2(d); svg.append(t);
+  }
+  svg.append(el('circle', { cx: 0, cy: 0, r: R_OUT, fill: 'none', stroke: '#3a3352', 'stroke-width': 1 }));
+  if (!p) return;
+  const ov = overlaps(p);
+  const order = p.pieces.map((q, i) => i).sort((a, b) => p.pieces[b].depth - p.pieces[a].depth);   // far first, near on top
+  for (const i of order) {
+    const q = p.pieces[i], [x, y, s] = camXY(q, d0);
+    const g = el('g', { class: 'piece', 'data-i': i });
+    g.append(glyph(q.kind, x, y, Math.max(1.2, R_OUT * footOf(q) / 2 / orbit() * s), pieceStroke(i, ov)));
+    const tt = el('title'); tt.textContent = pieceLabel(q, i); g.append(tt);
+    svg.append(g);
+  }
+  if (box && box.view === 'polar') svg.append(el('rect', { ...boxRect(), fill: '#f5c54211', stroke: '#f5c542', 'stroke-width': .5 }));
+  $('playinfo').textContent = `Game camera · depth ×${zs}${ov.size ? ` · ${ov.size} overlapping` : ''}`;
 }
 function renderStrip() {
   const svg = $('strip'), host = $('striphost');
@@ -351,12 +415,13 @@ function renderStrip() {
   const p = pat(); if (!p) return;
   const zq = zonePiece(); if (zq) drawZone(svg, zq, stripXY, view.dmin, view.dmax, false);
   if (drag && drag.moved) { const a = p.pieces[drag.anchor], [ax, ay] = stripXY(a.angle, a.depth); svg.append(el('line', { x1: SX0, y1: ay, x2: stripW - 10, y2: ay, stroke: '#f5c542', 'stroke-opacity': .6, 'stroke-dasharray': '3 3' }), el('line', { x1: ax, y1: SY0, x2: ax, y2: stripH - 12, stroke: '#f5c542', 'stroke-opacity': .6, 'stroke-dasharray': '3 3' })); }
-  p.pieces.forEach((q, i) => { const [x, y] = stripXY(q.angle, q.depth); const g = el('g', { class: 'piece', 'data-i': i }); g.append(glyph(q.kind, x, y, 4 * (drag && drag.moved && drag.orig.has(i) ? LIFT_SCALE : settleScale(i)), { stroke: sel.has(i) ? '#fff' : '#0009', 'stroke-width': sel.has(i) ? 1.5 : .6 })); const tt = el('title'); tt.textContent = pieceLabel(q, i); g.append(tt); svg.append(g); });
+  const ov = overlaps(p), pxPerRad = (stripH - SY0 - 12) / (2 * Math.PI);
+  p.pieces.forEach((q, i) => { const [x, y] = stripXY(q.angle, q.depth); const g = el('g', { class: 'piece', 'data-i': i }); g.append(glyph(q.kind, x, y, Math.max(DOT_MIN, pxPerRad * footOf(q) / 2 / orbit()) * (drag && drag.moved && drag.orig.has(i) ? LIFT_SCALE : settleScale(i)), pieceStroke(i, ov))); const tt = el('title'); tt.textContent = pieceLabel(q, i); g.append(tt); svg.append(g); });
   for (const gq of ghosts()) { const [x, y] = stripXY(gq.angle, gq.depth); svg.append(glyph(gq.kind, x, y, 3.6, { class: 'ghost', stroke: '#fff', 'stroke-dasharray': '1 1' })); }
   if (play) stripPlayheads(svg, p);
   if (box && box.view === 'strip') svg.append(el('rect', { ...boxRect(), fill: '#f5c54211', stroke: '#f5c542' }));
 }
-function pieceLabel(q, i) { const k = kindOf(q.kind); return `${q.name || `${k ? k.label : q.kind} ${i + 1}`}\n${k ? k.label : '?' + q.kind} · ${q.angle}° · depth ${q.depth}${q.radius !== undefined ? ` · radius ${q.radius}` : ''}`; }
+function pieceLabel(q, i) { const k = kindOf(q.kind); return `${q.name || `${k ? k.label : q.kind} ${i + 1}`}\n${k ? k.label : '?' + q.kind} · ${q.angle}° · depth ${q.depth}${q.radius !== undefined ? ` · radius ${q.radius}` : ''}${q.size !== undefined ? ` · size ${q.size}` : ''}`; }
 
 // ---------- pointer: select, drag, box, place ----------
 let drag = null, box = null;
@@ -370,9 +435,10 @@ function bindView(svg, from, name) {
       const i = +g.dataset.i;
       if (ev.shiftKey) { sel.has(i) ? sel.delete(i) : sel.add(i); renderAll(); return; }
       if (!sel.has(i)) sel = new Set([i]);
+      if (name === 'polar' && viewMode === 'camera') { renderAll(); return; }   // Camera view: select only
       drag = { from, start: from(pt.x, pt.y), anchor: i, orig: new Map([...sel].map(j => [j, piecePos(pat().pieces[j])])), moved: false };
       renderAll();
-    } else if (tool === 'place') {
+    } else if (tool === 'place' && !(name === 'polar' && viewMode === 'camera')) {
       const at = from(pt.x, pt.y);
       edit(() => { const q = { kind: placeKind, angle: 0, depth: 0 }; setPiece(q, 'angle', snap(at.angle, +$('snapa').value)); setPiece(q, 'depth', snap(at.depth, +$('snapd').value)); pat().pieces.push(q); sel = new Set([pat().pieces.length - 1]); });
       sparklePieces([pat().pieces.length - 1]);
@@ -405,8 +471,8 @@ function bindView(svg, from, name) {
   const end = () => {
     if (drag) { const moved = drag.moved, keys = [...drag.orig.keys()]; drag = null; if (moved) { changed(); startSettle(keys); } }
     if (box) {
-      const r = boxRect(), toXY = name === 'polar' ? polarXY : stripXY;
-      pat().pieces.forEach((q, i) => { const [x, y] = toXY(q.angle, q.depth); if (x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height) sel.add(i); });
+      const r = boxRect();
+      pat().pieces.forEach((q, i) => { const [x, y] = name === 'polar' ? polarPos(q) : stripXY(q.angle, q.depth); if (x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height) sel.add(i); });
       box = null; renderAll();
     }
   };
@@ -485,10 +551,12 @@ function renderInspector() {
     c.innerHTML = `<h2>${idx.length} pieces</h2>
       <div class="row"><label>Kind</label>${kindSelect('ikind', idx.every(i => p.pieces[i].kind === q.kind) ? q.kind : '')}</div>
       <div class="row"><label>Path</label>${optionSelect('ipath', cat.paths, undefined, 'Prefab default')}</div>
-      <div class="row"><label>Affix</label>${optionSelect('iaffix', cat.affixes, undefined, 'Prefab default')}</div>${toolButtons()}`;
+      <div class="row"><label>Affix</label>${optionSelect('iaffix', cat.affixes, undefined, 'Prefab default')}</div>
+      ${sizeRow(idx.map(i => p.pieces[i]))}${toolButtons()}`;
     $('ikind').onchange = e => edit(() => { for (const i of idx) p.pieces[i].kind = e.target.value; });
     $('ipath').onchange = e => edit(() => { for (const i of idx) setPiece(p.pieces[i], 'path', e.target.value === '__default' ? undefined : e.target.value); });
     $('iaffix').onchange = e => edit(() => { for (const i of idx) setPiece(p.pieces[i], 'affix', e.target.value === '__default' ? undefined : e.target.value); });
+    bindSize(idx.map(i => p.pieces[i]));
     bindTools(); return;
   }
   const k = kindOf(q.kind), ph = q.phase || {};
@@ -501,6 +569,7 @@ function renderInspector() {
     <div class="row"><label>Path</label>${optionSelect('ipath', cat.paths, q.path, 'Prefab default')}</div>
     <div class="row"><label>Affix</label>${optionSelect('iaffix', cat.affixes, q.affix, 'Prefab default')}</div>
     <div class="row"><label>Spiral speed</label><input id="ispiral" type="number" step="any" value="${num(q.spiralSpeed)}" placeholder="default"><span class="hint">spiral rocks</span></div>
+    ${sizeRow([q])}
     ${chaseRangeOf(q) !== undefined ? `<div class="row"><label>Chase range</label><input id="irangeS" type="range" min="0" max="${RANGE_MAX}" step="0.5" value="${chaseRangeOf(q)}" style="flex:1 1 60px;min-width:0"><input id="irange" type="number" min="0" step="any" style="width:52px" value="${num(q.chaseRange)}" placeholder="${k.chaseRange}" title="Blank = the prefab's ${k.chaseRange}"></div>` : ''}
     <div class="row"><label>Phase timing</label><input id="ph0" type="number" min="0" step="any" value="${num(ph.solid)}" placeholder="solid" title="Solid seconds"><input id="ph1" type="number" min="0" step="any" value="${num(ph.phased)}" placeholder="phased" title="Phased seconds"></div>
     <div class="row"><label></label><input id="ph2" type="number" min="0" step="any" value="${num(ph.flicker)}" placeholder="flicker" title="Flicker seconds"><input id="ph3" type="number" min="0.001" step="any" value="${num(ph.interval)}" placeholder="interval" title="Flicker interval"><span class="hint">blank = default</span></div>
@@ -523,8 +592,21 @@ function renderInspector() {
     $('irangeS').onchange = e => { q.chaseRange = start === null ? q.chaseRange : start; if (q.chaseRange === undefined) delete q.chaseRange; start = null; commit(+e.target.value); };
     $('irange').onchange = e => commit(e.target.value === '' ? undefined : Math.max(0, +e.target.value));
   }
+  bindSize([q]);
   ['solid', 'phased', 'flicker', 'interval'].forEach((key, n) => { $('ph' + n).onchange = e => edit(() => { q.phase = q.phase || {}; if (e.target.value === '') delete q.phase[key]; else q.phase[key] = Math.max(0, +e.target.value); cleanPhase(q); }); });
   bindTools();
+}
+/** Size row for one or more pieces: slider (live preview, one undo step per drag) and a number box (blank = 1). */
+function sizeRow(list) {
+  const same = list.every(q => (q.size ?? 1) === (list[0].size ?? 1)), v = same ? list[0].size ?? 1 : 1;
+  return `<div class="row"><label>Size</label><input id="isizeS" type="range" min="0.2" max="3" step="0.05" value="${v}" style="flex:1 1 60px;min-width:0"><input id="isize" type="number" min="0.2" max="3" step="any" style="width:52px" value="${same && list[0].size !== undefined ? list[0].size : ''}" placeholder="${same ? 1 : 'mixed'}" title="Scale on the prefab's own size. Blank = 1"></div>`;
+}
+function bindSize(list) {
+  const commit = v => edit(() => { for (const q of list) setPiece(q, 'size', v); });
+  let start = null;
+  $('isizeS').oninput = e => { if (start === null) start = list.map(q => q.size); for (const q of list) q.size = +e.target.value; $('isize').value = e.target.value; renderPolar(); renderStrip(); renderEstimate(); };
+  $('isizeS').onchange = e => { if (start) list.forEach((q, n) => { if (start[n] === undefined) delete q.size; else q.size = start[n]; }); start = null; commit(+e.target.value); };
+  $('isize').onchange = e => commit(e.target.value === '' ? undefined : +e.target.value);
 }
 function toolButtons() {
   return `<h3>${sel.size ? 'Selection' : 'All pieces'}</h3>
@@ -741,10 +823,10 @@ const spawnDist = () => cat.spawnDistance ?? 44;
 /** Reveal time, time on screen and the arrival bins of a pattern at the current ship speed. */
 function timing(p) {
   const v = approach(), ds = p.pieces.map(q => q.depth), dmin = ds.length ? Math.min(...ds) : 0, dmax = ds.length ? Math.max(...ds) : 0;
-  const reveal = (dmax - dmin) / v, travel = spawnDist() / v;
+  const zs = zScale(), reveal = (dmax - dmin) * zs / v, travel = spawnDist() / v;   // depth gaps fly zs times wider (OrbitSettings)
   const bins = new Array(Math.floor(reveal / DENSITY_BIN_S) + 1).fill(0);
-  for (const d of ds) bins[Math.min(bins.length - 1, Math.floor((d - dmin) / v / DENSITY_BIN_S))]++;
-  return { v, dmin, dmax, reveal, travel, total: reveal + travel, loop: reveal + travel + LOOP_GAP_S, bins };
+  for (const d of ds) bins[Math.min(bins.length - 1, Math.floor((d - dmin) * zs / v / DENSITY_BIN_S))]++;
+  return { v, zs, dmin, dmax, reveal, travel, total: reveal + travel, loop: reveal + travel + LOOP_GAP_S, bins };
 }
 const secs = s => s < 10 ? s.toFixed(1) : Math.round(s).toString();
 /** The bar under the tunnel view: reveal time, time to clear, and a density chart of arrivals. */
@@ -752,7 +834,8 @@ function renderEstimate() {
   const host = $('estimate'), p = pat();
   if (!p || !p.pieces.length) { host.textContent = 'No pieces yet.'; return; }
   const tm = timing(p), peak = Math.max(...tm.bins);
-  host.innerHTML = `<span>Reveal <b>${secs(tm.reveal)} s</b> · last piece reaches you at <b>${secs(tm.total)} s</b> · speed ${shipSpeed} → ${r2(tm.v)} u/s</span>`;
+  const ov = overlaps(p).size;
+  host.innerHTML = `<span>Reveal <b>${secs(tm.reveal)} s</b> · last piece reaches you at <b>${secs(tm.total)} s</b> · speed ${shipSpeed} → ${r2(tm.v)} u/s${ov ? ` · <b style="color:${OVERLAP_COLOR}">${ov} overlapping</b>` : ''}</span>`;
   const svg = el('svg', { viewBox: `0 0 ${tm.bins.length} ${peak}`, preserveAspectRatio: 'none' });
   tm.bins.forEach((n, i) => svg.append(el('rect', { x: i + .1, y: peak - n, width: .8, height: n, fill: n === peak ? '#f5c542' : '#6c5fa0' })));
   const tt = el('title'); tt.textContent = `Pieces arriving per ${DENSITY_BIN_S} s · peak ${peak}`; svg.append(tt);
@@ -777,34 +860,32 @@ function togglePlay(on = !play) {
 function playFrame() { if (!play) return; renderPolar(); renderStrip(); requestAnimationFrame(playFrame); }
 /** Seconds into the current loop. */
 const playTime = tm => ((performance.now() - play.t0) / 1000) % tm.loop;
-/** On-screen scale of something `dist` units ahead of the player: 1 at the player, PERSPECTIVE at the spawn plane. */
-const depthScale = dist => { const k = PERSPECTIVE * spawnDist() / (1 - PERSPECTIVE); return k / Math.max(k * 0.05, k + dist); };
 /** The tunnel view while playing: scrolling rings, then every revealed piece flying toward the player and past. */
 function renderPlay() {
   const svg = $('polar'), p = pat(); svg.replaceChildren();
   if (!p) { togglePlay(false); return; }
-  const tm = timing(p), t = playTime(tm), D = spawnDist(), k = PERSPECTIVE * D / (1 - PERSPECTIVE);
+  const tm = timing(p), t = playTime(tm), D = spawnDist(), cv = camView(), k = Math.max(0.5, cv.playerZ - cv.cameraZ);   // k: player's distance from the camera
   const scroll = (((performance.now() - play.t0) / 1000) * tm.v) % TUNNEL_STEP;
-  for (let d = TUNNEL_STEP - scroll; d < D; d += TUNNEL_STEP) svg.append(el('circle', { cx: 0, cy: 0, r: R_OUT * depthScale(d), fill: 'none', stroke: '#2c2840', 'stroke-opacity': .25 + .75 * depthScale(d), 'stroke-width': .5 }));
+  for (let d = TUNNEL_STEP - scroll; d < D; d += TUNNEL_STEP) svg.append(el('circle', { cx: 0, cy: 0, r: R_OUT * persp(d), fill: 'none', stroke: '#2c2840', 'stroke-opacity': .25 + .75 * persp(d), 'stroke-width': .5 }));
   svg.append(el('circle', { cx: 0, cy: 0, r: R_OUT, fill: 'none', stroke: '#3a3352', 'stroke-width': 1 }));
-  svg.append(el('circle', { cx: 0, cy: 0, r: R_OUT * PERSPECTIVE, fill: 'none', stroke: '#4fd6d0', 'stroke-opacity': .35, 'stroke-dasharray': '2 2', 'stroke-width': .6 }));
+  svg.append(el('circle', { cx: 0, cy: 0, r: R_OUT * persp(D), fill: 'none', stroke: '#4fd6d0', 'stroke-opacity': .35, 'stroke-dasharray': '2 2', 'stroke-width': .6 }));
   const live = [];
   p.pieces.forEach(q => {
-    const appear = (q.depth - tm.dmin) / tm.v; if (t < appear) return;
+    const appear = (q.depth - tm.dmin) * tm.zs / tm.v; if (t < appear) return;
     const dist = D - tm.v * (t - appear); if (dist < -k * 0.5) return;   // flown past, off screen
     live.push({ q, dist });
   });
   live.sort((a, b) => b.dist - a.dist);                                  // far first, near on top
   for (const { q, dist } of live) {
-    const s = depthScale(dist), r = R_OUT * (q.radius ?? orbit()) / orbit() * s, a = q.angle * Math.PI / 180;
-    svg.append(glyph(q.kind, r * Math.cos(a), -r * Math.sin(a), 3.6 * Math.max(.25, s) * 1.15, { stroke: '#0009', 'stroke-width': .6, opacity: dist < 0 ? Math.max(0, 1 + dist / (k * 0.5)) : 1 }));
+    const s = persp(dist), r = R_OUT * (q.radius ?? orbit()) / orbit() * s, a = q.angle * Math.PI / 180;
+    svg.append(glyph(q.kind, r * Math.cos(a), -r * Math.sin(a), Math.max(1, R_OUT * footOf(q) / 2 / orbit() * s), { stroke: '#0009', 'stroke-width': .6, opacity: dist < 0 ? Math.max(0, 1 + dist / (k * 0.5)) : 1 }));
   }
   $('playinfo').textContent = `▶ ${secs(Math.min(t, tm.total))} / ${secs(tm.total)} s · speed ${shipSpeed} · ${live.length} on screen`;
 }
 /** Depth strip while playing: cyan = the depth being revealed at the spawn plane, gold = the depth reaching the player. */
 function stripPlayheads(svg, p) {
   const tm = timing(p), t = playTime(tm);
-  for (const [d, color] of [[tm.dmin + tm.v * t, '#4fd6d0'], [tm.dmin + tm.v * (t - tm.travel), '#f5c542']]) {
+  for (const [d, color] of [[tm.dmin + tm.v * t / tm.zs, '#4fd6d0'], [tm.dmin + tm.v * (t - tm.travel) / tm.zs, '#f5c542']]) {
     if (d < view.dmin || d > view.dmax || d > tm.dmax + 1e-6 && color === '#4fd6d0') continue;
     const [x] = stripXY(0, d); svg.append(el('line', { x1: x, y1: SY0 - 4, x2: x, y2: stripH - 12, stroke: color, 'stroke-width': 1.5 }));
   }
@@ -923,6 +1004,9 @@ document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { setTab(
 $('tselect').onclick = () => setTool('select'); $('tplace').onclick = () => setTool('place');
 $('fit').onclick = () => { fitView(); renderAll(); };
 $('play').onclick = () => togglePlay();
+function setViewMode(m) { viewMode = m; localStorage.setItem('waves.viewMode', m); $('vchart').classList.toggle('on', m === 'chart'); $('vcam').classList.toggle('on', m === 'camera'); box = null; drag = null; if (data && cat) renderPolar(); }
+$('vchart').onclick = () => setViewMode('chart'); $('vcam').onclick = () => setViewMode('camera');
+setViewMode(viewMode);
 $('shipspeed').oninput = e => { shipSpeed = +e.target.value; $('shipval').textContent = shipSpeed; if (data && tab === 'patterns') renderEstimate(); };
 $('vmin').onchange = $('vmax').onchange = () => { const a = +$('vmin').value, b = +$('vmax').value; if (b > a) view = { dmin: a, dmax: b }; renderAll(); };
 $('psearch').oninput = renderPatternList;
