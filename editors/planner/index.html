@@ -70,6 +70,12 @@ aside,#editor{overflow:auto;padding:12px;border-right:1px solid var(--line)}
 #map .pulse{transform-box:fill-box;transform-origin:center;animation:pulse var(--pulse,1400ms) ease-out infinite;pointer-events:none}
 .chk li:has(a[data-star]){cursor:pointer}
 .chk li:has(a[data-star]):hover{background:#1d1a2a}
+@keyframes tunnel{0%{transform:scale(.12);opacity:0}25%{opacity:.7}100%{transform:scale(1);opacity:0}}
+.tun .tr{transform-box:view-box;transform-origin:50% 50%;animation:tunnel 2.4s linear infinite}
+#health{display:inline-block;vertical-align:-5px;margin-left:8px}
+#health circle{transition:stroke-dasharray .5s ease,stroke-dashoffset .5s ease}
+@keyframes healthPing{0%{transform:scale(1)}40%{transform:scale(1.35)}100%{transform:scale(1)}}
+::view-transition-group(grow){animation-duration:var(--grow,380ms);animation-timing-function:cubic-bezier(.2,.8,.2,1)}
 @keyframes drawOn{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
 .route .seq span{display:inline-block;transition:transform .18s ease,text-shadow .18s ease}
 .route .seq span.lit{transform:scale(1.35);text-shadow:0 0 8px currentColor}
@@ -164,7 +170,7 @@ table.stats th{color:var(--dim);font-weight:500}
 
   <aside id="flow">
     <div id="inspector" class="insp"></div>
-    <h3>Flow checks</h3>
+    <h3>Flow checks<svg id="health" width="22" height="22" viewBox="0 0 22 22"><title>Route health</title><circle cx="11" cy="11" r="8" fill="none" stroke="#2a2340" stroke-width="4"/><circle data-h="ok" cx="11" cy="11" r="8" fill="none" stroke-width="4" transform="rotate(-90 11 11)"/><circle data-h="warn" cx="11" cy="11" r="8" fill="none" stroke-width="4" transform="rotate(-90 11 11)"/><circle data-h="err" cx="11" cy="11" r="8" fill="none" stroke="#ff5d5d" stroke-width="4" transform="rotate(-90 11 11)"/></svg></h3>
     <ul class="chk" id="checks"></ul>
     <h3>Route lengths vs phase targets</h3>
     <div id="stats"></div>
@@ -270,7 +276,9 @@ const JUICE = {
   drawSpeed:1.6, drawMaxMs:350, autoStagger:60,
   cometColor:'#ffb347', cometSpeed:.5, cometTail:60, cometPause:180, visitRing:3,
   zoomRho:1.4, flyMinMs:520, flyMaxMs:1100, vignette:.55, checkFlyZoom:2.2, pulsePeriod:1400, pulseMaxR:28,
+  dialNotch:15, dialArc:4, tunnelSize:140, healthOk:'#7ee07e', healthWarn:'#ffb347', overviewGrow:380,
 };
+document.documentElement.style.setProperty('--grow', JUICE.overviewGrow + 'ms');
 document.documentElement.style.setProperty('--pulse', JUICE.pulsePeriod + 'ms');
 /** van Wijk and Nuij "smooth and efficient zooming and panning" (the path d3.interpolateZoom uses): view [x, y, width] at t in 0..1, plus the path length S. */
 function zoomPath(p0, p1, rho){
@@ -879,6 +887,23 @@ function gateDial(p, f, R, onMap){
 }
 
 /* ---------- gate editor ---------- */
+/** Arc on the knob from ahead (90°) to a gate angle, the short way round. */
+function gateArc(deg, r, C){
+  let d = ((deg - 90 + 540) % 360) - 180; if (Math.abs(d) < .5) d = .5;
+  const p = a => [(C + Math.cos(a * Math.PI / 180) * r).toFixed(1), (C - Math.sin(a * Math.PI / 180) * r).toFixed(1)];
+  const [x0, y0] = p(90), [x1, y1] = p(90 + d);
+  return 'M' + x0 + ',' + y0 + ' A' + r + ',' + r + ' 0 0 ' + (d > 0 ? 0 : 1) + ' ' + x1 + ',' + y1;
+}
+/** Mini tunnel: the Giant Ring seen from the player, rings flowing past, gates where the dial puts them (90° = top). */
+function tunnelPreview(f){
+  const S = JUICE.tunnelSize, C = S / 2, R = S * .42;
+  let t = '<div class="small muted" style="text-align:center;margin-top:6px">In the tunnel</div><svg class="gate tun" width="' + S + '" height="' + S + '" viewBox="0 0 ' + S + ' ' + S + '" style="background:radial-gradient(circle,#05040a 0%,#1d1630 75%);border-radius:50%">';
+  if (!reduced()) for (let k = 0; k < 5; k++) t += '<circle class="tr" cx="' + C + '" cy="' + C + '" r="' + R + '" fill="none" stroke="#4fd6d0" stroke-width="1.5" style="animation-delay:' + (-k * .48).toFixed(2) + 's"/>';
+  t += '<circle cx="' + C + '" cy="' + C + '" r="' + R + '" fill="none" stroke="#f5d77a" stroke-width="2" opacity=".6"/>';
+  f.branches.forEach((b, i) => t += '<g data-tg="' + b.line + '" transform="' + tunnelGate(b.angle, C, R) + '"><rect x="-11" y="-6" width="22" height="12" rx="3" fill="#15111f" stroke="' + LSTYLE[b.kind].c + '" stroke-width="2"/><text y="4" text-anchor="middle" font-size="10" font-weight="700" fill="' + LSTYLE[b.kind].c + '">' + (i + 1) + '</text></g>');
+  return t + '</svg>';
+}
+function tunnelGate(deg, C, R){ const a = deg * Math.PI / 180; return 'translate(' + (C + Math.cos(a) * R).toFixed(1) + ',' + (C - Math.sin(a) * R).toFixed(1) + ') rotate(' + (90 - deg).toFixed(1) + ')'; }
 const GD = { size:200, R:76 };
 function gateHandle(c, b, i){
   const a = b.angle * Math.PI / 180, x = GD.size/2 + Math.cos(a) * GD.R, y = GD.size/2 - Math.sin(a) * GD.R, k = b.kind;
@@ -891,12 +916,15 @@ function gateEditor(c, f){
   let svg = '<svg id="gEdit" width="' + S + '" height="' + S + '" class="gate" style="touch-action:none">'
     + '<circle cx="' + C + '" cy="' + C + '" r="' + GD.R + '" fill="none" stroke="' + (f.tooClose ? '#ffb347' : '#f5d77a') + '" stroke-width="10" opacity=".12"/>'
     + '<circle cx="' + C + '" cy="' + C + '" r="' + GD.R + '" fill="none" stroke="#f5d77a" stroke-width="1" opacity=".5" stroke-dasharray="2 4"/>'
-    + '<text x="' + C + '" y="12" text-anchor="middle" font-size="10" fill="#9a93ad">ahead 90°</text>'
+    + '<text x="' + C + '" y="9" text-anchor="middle" font-size="10" fill="#9a93ad">ahead 90°</text>'
     + '<circle cx="' + C + '" cy="' + C + '" r="5" fill="#efe6d0"/>';
+  for (let d = 0; d < 360; d += JUICE.dialNotch){ const a = d * Math.PI / 180, major = d % 90 === 0, r0 = GD.R + 6, r1 = GD.R + (major ? 11 : 9);
+    svg += '<line x1="' + (C + Math.cos(a) * r0).toFixed(1) + '" y1="' + (C - Math.sin(a) * r0).toFixed(1) + '" x2="' + (C + Math.cos(a) * r1).toFixed(1) + '" y2="' + (C - Math.sin(a) * r1).toFixed(1) + '" stroke="' + (d === 90 ? '#4fd6d0' : '#5f5874') + '" stroke-width="' + (major ? 2 : 1) + '"/>'; }
+  f.branches.forEach(b => svg += '<path data-garc="' + b.line + '" d="' + gateArc(b.angle, GD.R - 12, C) + '" fill="none" stroke="' + LSTYLE[b.kind].c + '" stroke-width="' + JUICE.dialArc + '" stroke-linecap="round" opacity=".55"/>');
   f.branches.forEach(b => { if (!b.manual) return; const a = b.auto * Math.PI / 180;
     svg += '<circle cx="' + (C + Math.cos(a) * GD.R).toFixed(1) + '" cy="' + (C - Math.sin(a) * GD.R).toFixed(1) + '" r="6" fill="none" stroke="#9a93ad" stroke-dasharray="2 2"/>'; });
   f.branches.forEach((b, i) => svg += gateHandle(c, b, i));
-  svg += '</svg>';
+  svg += '</svg>' + tunnelPreview(f);
   const rows = f.branches.map((b, i) => '<div class="row small"><b style="min-width:16px">' + (i + 1) + '</b><span style="flex:1">→ ' + link(b.to) + ' <span class="muted">(' + b.kind + ')</span></span>'
     + '<input type="number" data-ga="' + b.line + '" min="0" max="359" step="5" value="' + Math.round(b.angle) + '">°'
     + '<button data-gauto="' + b.line + '" ' + (b.manual ? '' : 'disabled') + ' title="Back to the angle from the map direction (' + Math.round(b.auto) + '°)">' + (b.manual ? 'Auto' : 'auto') + '</button></div>').join('');
@@ -945,6 +973,8 @@ function wireGateEditor(c, f){
     const h = svg.querySelector('[data-gl="' + dragLine + '"]'), r = a * Math.PI / 180;
     h.setAttribute('transform', 'translate(' + (GD.size/2 + Math.cos(r) * GD.R).toFixed(1) + ',' + (GD.size/2 - Math.sin(r) * GD.R).toFixed(1) + ')');
     const inp = $('#inspector [data-ga="' + dragLine + '"]'); if (inp) inp.value = Math.round(a);
+    const arc = svg.querySelector('[data-garc="' + dragLine + '"]'); if (arc) arc.setAttribute('d', gateArc(a, GD.R - 12, GD.size/2));
+    const tg = $('#inspector [data-tg="' + dragLine + '"]'); if (tg) tg.setAttribute('transform', tunnelGate(a, JUICE.tunnelSize/2, JUICE.tunnelSize * .42));
     renderLive(); });
   const end = () => { if (dragLine === null) return; dragLine = null; save(); render(); };
   svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end);
@@ -1134,7 +1164,12 @@ function renderOverview(){
     return '<div class="ov"><div class="t">' + esc(p.name) + (p.world ? ' · ' + esc(p.world) : '') + '</div><div class="s">' + (p.pool.length > 1 ? p.pool.length + ' constellations, one picked at random' : '') + '</div>' + cards
       + '<div class="badges">' + phaseBadges(p) + '</div></div>';
   }).join('');
-  $('#ovgrid').querySelectorAll('[data-ovc]').forEach(d => d.onclick = () => { const [i, j] = d.dataset.ovc.split(',').map(Number); state.active = i; state.phases[i].cur = j; sel = null; pinRoute = null; save(); render(); window.scrollTo({top:0, behavior:'smooth'}); });
+  $('#ovgrid').querySelectorAll('[data-ovc]').forEach(d => d.onclick = () => { const [i, j] = d.dataset.ovc.split(',').map(Number);
+    const go = () => { state.active = i; state.phases[i].cur = j; sel = null; pinRoute = null; save(); render(); };
+    if (!document.startViewTransition || reduced()){ go(); window.scrollTo({top:0, behavior:'smooth'}); return; }
+    const mw = $('#mapwrap'), svgT = d.querySelector('svg') || d; svgT.style.viewTransitionName = 'grow';
+    document.startViewTransition(() => { svgT.style.viewTransitionName = ''; mw.style.viewTransitionName = 'grow'; go(); window.scrollTo(0, 0); })
+      .finished.finally(() => { mw.style.viewTransitionName = ''; }); });
   $('#ovTotal').innerHTML = state.phases.length + ' phases · whole run ' + (ok ? lo + '–' + hi + ' stars, ' + fmtTime(jumpTime(lo - state.phases.length)) + '–' + fmtTime(jumpTime(hi - state.phases.length)) + ' of flight at no speed' : 'incomplete') + '. Order the phases with ◀ ▶ on each card.';
   const js = $('#jumpSec'); if (document.activeElement !== js) js.value = state.jumpSeconds;
 }
@@ -1151,7 +1186,16 @@ function render(){ analyzeCurrent(); renderPhases(); renderLibrary(); renderMap(
   $('#bUndo').disabled = !undoStack.length; $('#bRedo').disabled = !redoStack.length;
   $('#tLink').classList.toggle('on', linkTool); }
 function renderLive(){ analyzeCurrent(); renderMap(); renderFlow(); }
-const _renderFlow = renderFlow; renderFlow = function(){ _renderFlow(); syncComet(); };
+const _renderFlow = renderFlow; renderFlow = function(){ _renderFlow(); syncComet(); renderHealth(); };
+/** Route health ring: red share for errors, amber for warnings, green for passed checks. */
+function renderHealth(){
+  const A = currentAnalysis, ring = document.getElementById('health'); if (!ring) return;
+  const e = (A.errors || []).length, w = (A.warns || []).length, o = (A.oks || []).length, n = e + w + o, L = 2 * Math.PI * 8;
+  const seg = (name, from, len, col) => { const el = ring.querySelector('[data-h="' + name + '"]'); el.setAttribute('stroke-dasharray', (n ? len / n * L : 0).toFixed(2) + ' ' + L.toFixed(2)); el.setAttribute('stroke-dashoffset', (n ? -from / n * L : 0).toFixed(2)); if (col) el.setAttribute('stroke', col); };
+  seg('err', 0, e); seg('warn', e, w, JUICE.healthWarn); seg('ok', e + w, o, JUICE.healthOk);
+  ring.querySelector('title').textContent = 'Route health: ' + e + ' errors, ' + w + ' warnings, ' + o + ' passed';
+}
+window.addEventListener('message', ev => { if (ev.source === parent && ev.data && ev.data.type === 'planner:saved' && !reduced()) document.getElementById('health').animate([{ transform:'scale(1)' }, { transform:'scale(1.35)' }, { transform:'scale(1)' }], { duration:450, easing:'ease-out' }); });
 
 /* ---------- edits ---------- */
 function setKind(i, k){ mutate(() => { const c = cfg(), s = c.stars[i]; s.kind = k; if (k === 'Boss') c.bossStar = i;
