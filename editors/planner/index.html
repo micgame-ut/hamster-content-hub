@@ -66,6 +66,10 @@ aside,#editor{overflow:auto;padding:12px;border-right:1px solid var(--line)}
 #map .ln.hl{filter:drop-shadow(0 0 var(--hoverGlow,6px) #f5d77a)}
 #map .star.hl{filter:drop-shadow(0 0 var(--hoverGlow,6px) #fff6d8)}
 @keyframes lyIn{from{opacity:0}to{opacity:1}}
+@keyframes pulse{0%{transform:scale(.35);opacity:.9}100%{transform:scale(1);opacity:0}}
+#map .pulse{transform-box:fill-box;transform-origin:center;animation:pulse var(--pulse,1400ms) ease-out infinite;pointer-events:none}
+.chk li:has(a[data-star]){cursor:pointer}
+.chk li:has(a[data-star]):hover{background:#1d1a2a}
 @keyframes drawOn{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
 .route .seq span{display:inline-block;transition:transform .18s ease,text-shadow .18s ease}
 .route .seq span.lit{transform:scale(1.35);text-shadow:0 0 8px currentColor}
@@ -265,7 +269,17 @@ const JUICE = {
   hoverGlow:6, hoverDim:.45, layerStagger:40, layerFade:220, modeFlash:360,
   drawSpeed:1.6, drawMaxMs:350, autoStagger:60,
   cometColor:'#ffb347', cometSpeed:.5, cometTail:60, cometPause:180, visitRing:3,
+  zoomRho:1.4, flyMinMs:520, flyMaxMs:1100, vignette:.55, checkFlyZoom:2.2, pulsePeriod:1400, pulseMaxR:28,
 };
+document.documentElement.style.setProperty('--pulse', JUICE.pulsePeriod + 'ms');
+/** van Wijk and Nuij "smooth and efficient zooming and panning" (the path d3.interpolateZoom uses): view [x, y, width] at t in 0..1, plus the path length S. */
+function zoomPath(p0, p1, rho){
+  const [ux0, uy0, w0] = p0, [ux1, uy1, w1] = p1, dx = ux1 - ux0, dy = uy1 - uy0, d2 = dx*dx + dy*dy, r2 = rho*rho;
+  if (d2 < 1e-12){ const S = Math.log(w1 / w0) / rho; return { S:Math.abs(S), at:t => [ux0 + t*dx, uy0 + t*dy, w0 * Math.exp(rho * t * S)] }; }
+  const d1 = Math.sqrt(d2), b0 = (w1*w1 - w0*w0 + r2*r2*d2) / (2*w0*r2*d1), b1 = (w1*w1 - w0*w0 - r2*r2*d2) / (2*w1*r2*d1);
+  const r0 = Math.log(Math.sqrt(b0*b0 + 1) - b0), r1 = Math.log(Math.sqrt(b1*b1 + 1) - b1), S = (r1 - r0) / rho;
+  return { S, at:t => { const q = t*S, c0 = Math.cosh(r0), u = w0 / (r2*d1) * (c0 * Math.tanh(rho*q + r0) - Math.sinh(r0)); return [ux0 + u*dx, uy0 + u*dy, w0 * c0 / Math.cosh(rho*q + r0)]; } };
+}
 LSTYLE.Main.c = JUICE.lineGold;
 const RM = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : { matches:false };
 const reduced = () => RM.matches;
@@ -626,7 +640,12 @@ function flightHood(c, i){
   const hl = flightHeadingLine(c, i); if (hl >= 0 && edge(hl).b === i && !d.has(edge(hl).a)) d.set(edge(hl).a, -1);
   return d;
 }
-function targetCam(c, pos){
+let focusStar = null, focusCfg = null;
+function targetCam(c, pos, whole){
+  if (!whole && viewMode !== 'flight' && focusStar !== null && focusCfg === c && pos[focusStar]){
+    const whole = targetCam(c, pos, true);
+    return { cx:pos[focusStar][0], cy:pos[focusStar][1], th:0, k:whole.k * JUICE.checkFlyZoom, ay:.5, z:0 };
+  }
   if (viewMode !== 'flight' || !pos.length){
     let mnx = Infinity, mny = Infinity, mxx = -Infinity, mxy = -Infinity;
     for (const [x,y] of pos){ mnx = Math.min(mnx,x); mxx = Math.max(mxx,x); mny = Math.min(mny,y); mxy = Math.max(mxy,y); }
@@ -653,7 +672,7 @@ function lerpCam(a, b, e){
   // zoom eases in log space so zooming in and out feel even
   return { cx:a.cx + (b.cx - a.cx)*e, cy:a.cy + (b.cy - a.cy)*e, th:a.th + dt*e, k:Math.exp(Math.log(a.k) + (Math.log(b.k) - Math.log(a.k))*e), ay:a.ay + (b.ay - a.ay)*e, z:a.z + (b.z - a.z)*e };
 }
-function setViewMode(m){ if (m !== viewMode) modeSweep(m); viewMode = m; renderMap(); renderViewButtons(); }
+function setViewMode(m){ if (m !== viewMode) modeSweep(m); focusStar = null; viewMode = m; renderMap(); renderViewButtons(); }
 function renderViewButtons(){ $('#vSky').classList.toggle('on', viewMode === 'sky'); $('#vFlight').classList.toggle('on', viewMode === 'flight'); }
 function renderMap(){
   const c = cfg(); if (!c){ drawMap(); return; }
@@ -662,9 +681,13 @@ function renderMap(){
   if (!cam){ cam = to; drawMap(); return; }
   const near = Math.abs(to.cx - cam.cx) + Math.abs(to.cy - cam.cy) + Math.abs(Math.atan2(Math.sin(to.th - cam.th), Math.cos(to.th - cam.th))) + Math.abs(Math.log(to.k / cam.k)) + Math.abs(to.ay - cam.ay) + Math.abs(to.z - cam.z);
   if (near < 1e-4){ cam = to; viewAnim++; drawMap(); return; }
+  if (reduced()){ cam = to; viewAnim++; drawMap(); return; }
   const from = cam, start = performance.now(), id = ++viewAnim;
-  const step = now => { if (id !== viewAnim) return; const u = Math.min(1, (now - start) / VIEW_EASE_MS), e = u < .5 ? 4*u*u*u : 1 - Math.pow(-2*u + 2, 3) / 2;
-    cam = lerpCam(from, to, e); drawMap(); if (u < 1) requestAnimationFrame(step); };
+  const path = zoomPath([from.cx, from.cy, 1 / from.k], [to.cx, to.cy, 1 / to.k], JUICE.zoomRho);
+  const ms = clamp(path.S * 1000 * JUICE.zoomRho / Math.SQRT2, Math.max(VIEW_EASE_MS, JUICE.flyMinMs), JUICE.flyMaxMs);
+  const step = now => { if (id !== viewAnim) return; const u = Math.min(1, (now - start) / ms), e = u < .5 ? 4*u*u*u : 1 - Math.pow(-2*u + 2, 3) / 2;
+    const m = lerpCam(from, to, e), v = path.at(e); m.cx = v[0]; m.cy = v[1]; m.k = 1 / v[2];
+    cam = u < 1 ? m : to; drawMap(); if (u < 1) requestAnimationFrame(step); };
   requestAnimationFrame(step);
 }
 function drawMap(){
@@ -680,6 +703,7 @@ function drawMap(){
   let title = esc(c.name) + '<span>' + esc(c.boss || 'no boss theme yet') + '</span>';
   if (viewMode === 'flight'){ const pv = flightPivot(c), li = flightHeadingLine(c, pv);
     title += '<span>· Flight view at ' + esc(c.stars[pv].label) + (li < 0 ? '' : edge(li).b === pv ? ', arrived from ' + esc(c.stars[edge(li).a].label) + ' (up)' : ', heading to ' + esc(c.stars[edge(li).b].label) + ' (up)') + '</span>'; }
+  if (viewMode !== 'flight' && focusStar !== null && focusCfg === c && c.stars[focusStar]) title += '<span>· zoomed to ' + esc(c.stars[focusStar].label) + ' (Esc or click empty sky for the whole figure)</span>';
   $('#maptitle').innerHTML = title;
   const routeSet = new Set(), routeStars = new Set(), r = pinRoute !== null ? A.routes[pinRoute] : hoverRoute !== null ? A.routes[hoverRoute] : null;
   if (r){ r.lines.forEach(ei => routeSet.add(A.E[ei].li)); r.stars.forEach(s => routeStars.add(s)); }
@@ -719,6 +743,12 @@ function drawMap(){
     const hx = .25*x1 + .5*mx + .25*x2, hy = .25*y1 + .5*my + .25*y2, ang = Math.atan2(y2 - y1, x2 - x1) * 180 / Math.PI;
     s += '<polygon points="7,0 -6,-5.5 -6,5.5" transform="translate(' + hx.toFixed(1) + ',' + hy.toFixed(1) + ') rotate(' + ang.toFixed(1) + ')" fill="' + pairColor(st.portal | 0) + '" opacity="' + (.85 * Math.min(alphaStar(m[0]), alphaStar(m[1]))).toFixed(2) + '" pointer-events="none"/>'; });
   c.stars.forEach((st,i) => { const al = alphaStar(i); if (al < 1) s += '<g opacity="' + al.toFixed(3) + '">'; s += starSvg(c, i, pos[i], { sel: sel && sel.t === 'star' && sel.i === i, start: i === c.start, label: showLabels, route: routeStars.has(i), linkFrom: linkFrom === i }); if (al < 1) s += '</g>'; });
+  if (!reduced()){ const named = new Map(), rx = /data-star="(\d+)"/g;
+    for (const [list, col] of [[A.warns || [], '#ffb347'], [A.errors || [], '#ff5d5d']]) for (const t of list) for (const m of t.matchAll(rx)) named.set(+m[1], col);
+    const ph = -(performance.now() % JUICE.pulsePeriod);
+    for (const [i, col] of named) if (pos[i] && alphaStar(i) >= 1) s += '<circle class="pulse" cx="' + X(pos[i][0]).toFixed(1) + '" cy="' + Y(pos[i][1]).toFixed(1) + '" r="' + JUICE.pulseMaxR + '" fill="none" stroke="' + col + '" stroke-width="2.5" stroke-dasharray="' + (col === '#ffb347' ? '5 4' : '') + '" style="animation-delay:' + ph.toFixed(0) + 'ms"/>'; }
+  const vz = V.cam.z * JUICE.vignette;
+  if (vz > .01) s += '<defs><radialGradient id="vig" cx=".5" cy="' + (1 - V.cam.ay).toFixed(3) + '" r=".8"><stop offset=".3" stop-color="#05040a" stop-opacity="0"/><stop offset="1" stop-color="#05040a" stop-opacity="1"/></radialGradient></defs><rect x="0" y="0" width="1000" height="1000" fill="url(#vig)" opacity="' + vz.toFixed(3) + '" pointer-events="none"/>';
   svg.innerHTML = s + '<g id="comet" pointer-events="none"></g>';
   applyHover();
   cometFrame();
@@ -1197,7 +1227,7 @@ $('#map').addEventListener('pointerdown', e => {
   }
   if (ln){ sel = { t:'line', i:+ln.dataset.line }; render(); return; }
   if (linkFrom !== null){ linkFrom = null; if (linkTool === 'shift') linkTool = false; }
-  sel = null; render();
+  focusStar = null; sel = null; render();
 });
 $('#map').addEventListener('pointermove', e => {
   if (!drag){ const st = e.target.closest('[data-star]'); setHover(st ? +st.dataset.star : null); return; } const c = cfg(), p = svgPoint(e);
@@ -1212,7 +1242,12 @@ $('#map').addEventListener('pointerup', e => {
   if (!drag) return; const d = drag; drag = null; frozenView = null;
   if (d.moved){ save(); render(); } else { sel = { t:'star', i:d.i }; render(); }
 });
-document.addEventListener('click', e => { const a = e.target.closest('a[data-star]'); if (a && cfg()){ sel = { t:'star', i:+a.dataset.star }; render(); } });
+document.addEventListener('click', e => {
+  if (!cfg()) return;
+  const li = e.target.closest('#checks li'), a = e.target.closest('a[data-star]') || (li && li.querySelector('a[data-star]'));
+  if (!a) return; const i = +a.dataset.star;
+  if (li){ focusStar = viewMode === 'flight' ? null : i; focusCfg = cfg(); }
+  sel = { t:'star', i }; render(); });
 $('#routes').addEventListener('mouseover', e => { const r = e.target.closest('[data-route]'); const v = r ? +r.dataset.route : null; if (v !== hoverRoute){ hoverRoute = v; renderMap(); } });
 $('#routes').addEventListener('mouseleave', () => { hoverRoute = null; renderMap(); });
 $('#routes').addEventListener('click', e => { const r = e.target.closest('[data-route]'); if (!r) return; const v = +r.dataset.route; pinRoute = pinRoute === v ? null : v; renderMap(); renderFlow(); });
@@ -1221,7 +1256,7 @@ document.addEventListener('keydown', e => {
   const c = cfg(), k = e.key.toLowerCase();
   if ((e.ctrlKey || e.metaKey) && k === 'z'){ e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
   if ((e.ctrlKey || e.metaKey) && k === 'y'){ e.preventDefault(); redo(); return; }
-  if (k === 'escape'){ sel = null; linkFrom = null; linkTool = false; $('#help').style.display = 'none'; render(); return; }
+  if (k === 'escape'){ focusStar = null; sel = null; linkFrom = null; linkTool = false; $('#help').style.display = 'none'; render(); return; }
   if (!c) return;
   if (k === 'v'){ setViewMode(viewMode === 'sky' ? 'flight' : 'sky'); return; }
   if (k === 'l'){ linkTool = !linkTool; linkFrom = null; render(); return; }
