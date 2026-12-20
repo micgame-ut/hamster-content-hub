@@ -59,6 +59,39 @@ main{display:grid;grid-template-columns:300px minmax(0,1fr) 380px;height:calc(10
 #viewTitle b{font-size:22px;display:block;line-height:1.1}
 #viewTitle span{color:var(--dim)}
 #noGl{position:absolute;inset:0;display:none;place-items:center;color:var(--dim);padding:20px;text-align:center}
+/* Juice: 2D item cards (Balatro tilt and wobble, tier shine), shown instead of the 3D view by default. */
+#view.cards canvas,#view.cards #viewTitle,#view.cards #noGl,#view.cards .v3{display:none!important}
+#cards{position:absolute;inset:0;display:none;place-items:center;perspective:900px;padding:56px 16px 16px}
+#view.cards #cards{display:grid}
+@property --beam{syntax:'<angle>';inherits:false;initial-value:0deg}
+.icard{position:relative;width:min(300px,80%);min-height:400px;border-radius:16px;padding:16px 16px 14px;background:linear-gradient(170deg,#211c33 0%,#15121f 60%,#120f1b 100%);
+  border:1.5px solid var(--line);box-shadow:0 18px 40px #000a;transform-style:preserve-3d;will-change:transform;display:flex;flex-direction:column;gap:8px;overflow:hidden}
+.icard .glare{position:absolute;inset:0;border-radius:inherit;pointer-events:none;mix-blend-mode:overlay;opacity:0;transition:opacity .25s;
+  background:radial-gradient(circle at var(--mx,50%) var(--my,30%),#ffffffaa 0%,#ffffff22 25%,transparent 55%)}
+.icard:hover .glare{opacity:.9}
+.icard.t-standard{border-color:color-mix(in srgb,var(--kc) 70%,transparent);box-shadow:0 18px 40px #000a,0 0 22px color-mix(in srgb,var(--kc) 35%,transparent)}
+.icard.t-rare{border-color:#f5c54266;box-shadow:0 18px 40px #000a,0 0 30px #f5c54240}
+.icard.t-rare::before{content:'';position:absolute;inset:0;border-radius:inherit;padding:2px;pointer-events:none;
+  background:conic-gradient(from var(--beam),transparent 0 72%,#f5c54200 72%,#fff3d6 86%,#f5c542 92%,transparent 100%);
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;animation:beam var(--shine,4s) linear infinite}
+@keyframes beam{to{--beam:360deg}}
+.icard .band{display:flex;justify-content:space-between;align-items:center;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--kc)}
+.icard .band .tier{color:var(--dim)}.icard.t-rare .band .tier{color:var(--gold)}
+.icard .emb{align-self:center;width:112px;height:112px;border-radius:50%;margin:6px 0 2px;display:grid;place-items:center;font-size:11px;color:#0009;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
+  background:radial-gradient(circle at 35% 30%,#fff9 0%,var(--vc) 35%,color-mix(in srgb,var(--vc) 45%,#000) 100%);box-shadow:0 0 0 3px var(--kc),0 0 26px color-mix(in srgb,var(--kc) 45%,transparent);transform:translateZ(30px)}
+.icard h1{font-size:22px;line-height:1.1;margin:2px 0 0;text-align:center;transform:translateZ(24px)}
+.icard .eff{color:#d8d1e6;text-align:center;margin:0;font-size:13px}
+.icard .sl{display:grid;gap:2px;font-size:12px;margin:2px 0}.icard .sl div{display:flex;justify-content:space-between;border-bottom:1px solid #ffffff10;padding:2px 0}
+.icard .sl .lv{color:var(--faint)}
+.icard .tags{display:flex;flex-wrap:wrap;gap:4px;justify-content:center;margin-top:auto}
+.icard .tags span{font-size:10px;padding:1px 7px;border-radius:999px;border:1px solid var(--line);color:var(--dim)}
+.icard .tags span.pool{border-color:#ffffff22;color:#cfc8de}
+.icard .stamp{position:absolute;top:22px;right:14px;transform:rotate(12deg) translateZ(40px);font-size:15px;font-weight:800;letter-spacing:.12em;padding:2px 12px;border:3px solid;border-radius:8px;opacity:.55;pointer-events:none}
+.icard .stamp.Idea{color:var(--cyan)}.icard .stamp.Cut{color:var(--red)}
+.icard .sweep{position:absolute;inset:-20%;pointer-events:none;background:linear-gradient(105deg,transparent 40%,#fff6 50%,transparent 60%);transform:translateX(-120%)}
+.icard .sweep.go{animation:sweep .9s ease-out}
+@keyframes sweep{to{transform:translateX(120%)}}
+@media (prefers-reduced-motion:reduce){.icard.t-rare::before{animation:none;--beam:200deg}.icard .sweep.go{animation:none}}
 #bench{border-top:1px solid var(--line);background:var(--panel);padding:10px 12px;max-height:46vh;overflow:auto}
 #bench.drop{outline:2px dashed var(--gold);outline-offset:-4px}
 #benchHead{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
@@ -121,11 +154,13 @@ main{display:grid;grid-template-columns:300px minmax(0,1fr) 380px;height:calc(10
     <div id="view">
       <div id="viewBar">
         <button id="modeItem" class="on">Item</button><button id="modeBench">Bench</button>
-        <select id="anim" title="Apollo's animation"><option>Float</option><option>Idle</option><option>Scurry</option><option>Hit</option></select>
-        <button id="camGame">Game view</button><button id="camOrbit">Orbit view</button>
-        <button id="fireBtn" class="on">Firing</button>
+        <button id="view3d" title="Show the 3D ship view instead of the item card">3D</button>
+        <select id="anim" class="v3" title="Apollo's animation"><option>Float</option><option>Idle</option><option>Scurry</option><option>Hit</option></select>
+        <button id="camGame" class="v3">Game view</button><button id="camOrbit" class="v3">Orbit view</button>
+        <button id="fireBtn" class="on v3">Firing</button>
       </div>
       <div id="viewTitle"><b id="vtName"></b><span id="vtSub"></span></div>
+      <div id="cards"><div class="icard" id="icard"></div></div>
       <div id="noGl">The 3D view needs WebGL and an internet connection (three.js loads from a CDN). Everything else works without it.</div>
     </div>
     <div id="bench">
@@ -217,6 +252,16 @@ let items = [], bench = { shot:'SO_Shot_Narrow', entries:[] }, sel = null, mode 
 let undoStack = [], redoStack = [], lastField = null, lastFieldAt = 0, saveTimer = null;
 
 const UI_STORE = 'hamster.hub.forge.ui';
+// Juice settings (Workflow decision 2026-12-20; Docs/References/ItemForgeJuice_Refs.html).
+const VIEW_DEFAULT = 'card';                       // 'card' (2D item card) or '3d'
+const CARD_TILT_DEG = 12, CARD_LIFT_PX = 6;        // hover tilt toward the cursor, hover rise
+const CARD_WOBBLE_DEG = 1.2, CARD_WOBBLE_S = 5;    // idle sway while not hovered
+const CARD_SPRING = { k: 0.12, damp: 0.8 };        // tilt spring
+const TIER_SHINE = { '': 'none', Standard: 'soft', Rare: 'beam' };
+const SHINE_PERIOD_S = 4;                          // one lap of the Rare border beam
+const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+let view = VIEW_DEFAULT;
+let savedOnce = new Set();                         // ids already saved (with a Unity asset, or saved this visit)
 function load(){
   let ui = null;
   try { ui = JSON.parse(localStorage.getItem(UI_STORE) || 'null'); } catch(e){}
@@ -547,6 +592,7 @@ function initViewer(){
   const clock = new T.Clock();
   (function frame(){
     requestAnimationFrame(frame);
+    if (V.paused){ clock.getDelta(); return; }   // card view: no GPU work
     const dt = Math.min(clock.getDelta(), 0.05); V.time += dt;
     if (mixer) mixer.update(dt);
     if (rotor) rotor.rotation.x += dt * ROTOR_SPIN; // ShipRotor idle spin (60 deg/s)
@@ -711,6 +757,58 @@ function randomBuild(){
   mode = 'bench'; save(); render('all');
 }
 
+/* ---------- item card ---------- */
+/** Fills the big card with the selected item (the element stays, so the tilt keeps going while you type). */
+function renderCard(){
+  const c = $('#icard'), it = items.find(i => i.id === sel);
+  if (!it){ c.innerHTML = '<p class="note">No item selected.</p>'; return; }
+  const kd = KIND[it.kind] || { l:it.kind, c:'#9a93ad' }, shine = TIER_SHINE[it.tier || ''] || 'none';
+  c.className = 'icard t-' + (shine === 'beam' ? 'rare' : shine === 'soft' ? 'standard' : 'plain');
+  c.style.setProperty('--kc', kd.c); c.style.setProperty('--vc', (it.visual && it.visual.color) || '#e8e2d0'); c.style.setProperty('--shine', SHINE_PERIOD_S + 's');
+  const lines = it.stats.map(r => '<div><span>' + esc(describeMod(r)) + '</span>' + (it.kind === 'StatLevelUp' ? '<span class="lv">per stack</span>' : '') + '</div>')
+    .concat(it.kind === 'StatLevelUp' ? [] : it.levelStats.map(r => '<div><span>' + esc(describeMod(r)) + '</span><span class="lv">per level</span></div>')).join('');
+  const emb = it.visual && it.visual.slot && it.visual.slot !== 'None' ? it.visual.slot + (it.visual.shape ? '<br>' + it.visual.shape : '') : kd.l;
+  c.innerHTML = '<div class="glare"></div><div class="sweep"></div>' +
+    '<div class="band"><span>' + esc(kd.l) + '</span><span class="tier">' + esc(it.tier || '') + '</span></div>' +
+    '<div class="emb">' + emb + '</div><h1>' + esc(it.name || '(no name)') + '</h1>' +
+    (it.effect ? '<p class="eff">' + esc(it.effect) + '</p>' : '') + (lines ? '<div class="sl">' + lines + '</div>' : '') +
+    '<div class="tags">' + it.pools.map(p => '<span class="pool">' + esc(POOL_L[p] || p) + '</span>').join('') + it.tags.map(g => '<span>#' + esc(g) + '</span>').join('') + '</div>' +
+    (it.status === 'Idea' || it.status === 'Cut' ? '<div class="stamp ' + it.status + '">' + esc(STATUS_L[it.status]) + '</div>' : '');
+}
+/** Hover tilt toward the cursor with a glare spot, a springy return and a slow idle sway (one loop for all cards). */
+const tilt = { tx:0, ty:0, x:0, y:0, vx:0, vy:0, lift:0, hover:false, t0:performance.now() };
+function bindCard(){
+  const c = $('#icard');
+  c.addEventListener('pointermove', e => {
+    const b = c.getBoundingClientRect(), px = (e.clientX - b.left) / b.width, py = (e.clientY - b.top) / b.height;
+    tilt.hover = true; tilt.tx = (0.5 - py) * 2 * CARD_TILT_DEG; tilt.ty = (px - 0.5) * 2 * CARD_TILT_DEG;
+    c.style.setProperty('--mx', px * 100 + '%'); c.style.setProperty('--my', py * 100 + '%');
+  });
+  c.addEventListener('pointerleave', () => { tilt.hover = false; tilt.tx = 0; tilt.ty = 0; });
+  (function step(){
+    requestAnimationFrame(step);
+    if (view !== 'card') return;
+    if (reduced()){ c.style.transform = ''; return; }
+    const s = (performance.now() - tilt.t0) / 1000, w = tilt.hover ? 0 : CARD_WOBBLE_DEG;
+    const gx = tilt.tx + Math.sin(s * 2 * Math.PI / CARD_WOBBLE_S) * w, gy = tilt.ty + Math.cos(s * 2 * Math.PI / (CARD_WOBBLE_S * 1.3)) * w;
+    tilt.vx = (tilt.vx + (gx - tilt.x) * CARD_SPRING.k) * CARD_SPRING.damp; tilt.x += tilt.vx;
+    tilt.vy = (tilt.vy + (gy - tilt.y) * CARD_SPRING.k) * CARD_SPRING.damp; tilt.y += tilt.vy;
+    tilt.lift += ((tilt.hover ? CARD_LIFT_PX : 0) - tilt.lift) * 0.2;
+    c.style.transform = 'translateY(' + (-tilt.lift).toFixed(2) + 'px) rotateX(' + tilt.x.toFixed(2) + 'deg) rotateY(' + tilt.y.toFixed(2) + 'deg) rotateZ(' + (tilt.hover ? 0 : Math.sin(s * 2 * Math.PI / CARD_WOBBLE_S) * w * 0.4).toFixed(2) + 'deg)';
+  })();
+}
+/** Card or 3D: the 3D view pauses its render loop while the card shows. */
+function setView(v){
+  view = v; $('#view').classList.toggle('cards', v === 'card'); $('#view3d').classList.toggle('on', v === '3d');
+  V.paused = v === 'card'; if (v === '3d' && !V.ok) $('#noGl').style.display = 'grid';
+}
+/** After the hub saves: items saved for the first time get a shine sweep on their card. */
+function onSaved(){
+  const fresh = items.filter(i => !i.asset && !savedOnce.has(i.id));
+  fresh.forEach(i => savedOnce.add(i.id));
+  if (fresh.some(i => i.id === sel) && view === 'card' && !reduced()){ const s = $('#icard .sweep'); if (s){ s.classList.remove('go'); void s.offsetWidth; s.classList.add('go'); } }
+}
+
 /* ---------- view sync ---------- */
 function syncView(){
   if (!V.ok) return;
@@ -733,7 +831,7 @@ function syncView(){
 }
 function render(how){
   if (how !== 'soft'){ renderFilters(); renderEditor(); }
-  renderList(); renderBench(); syncView();
+  renderList(); renderBench(); syncView(); renderCard();
   $('#undoBtn').disabled = !undoStack.length; $('#redoBtn').disabled = !redoStack.length;
 }
 
@@ -816,6 +914,8 @@ $('#benchCopy').addEventListener('click', () => {
   const t = 'Shot: ' + bench.shot.replace('SO_Shot_', '') + '\n' + benchEntries().map(([it, n]) => '- ' + it.name + (n > 1 ? ' ×' + n : '')).join('\n');
   if (navigator.clipboard) navigator.clipboard.writeText(t).then(() => toast('Build copied'), () => toast('Copy blocked'));
 });
+$('#view3d').addEventListener('click', () => setView(view === '3d' ? 'card' : '3d'));
+window.addEventListener('message', e => { if (e.source === parent && e.data && e.data.type === 'forge:saved') onSaved(); });
 $('#modeItem').addEventListener('click', () => { mode = 'item'; syncView(); });
 $('#modeBench').addEventListener('click', () => { mode = 'bench'; syncView(); });
 $('#anim').addEventListener('change', e => V.playAnim && V.playAnim(e.target.value));
@@ -831,7 +931,9 @@ $('#addKinds').addEventListener('click', e => { const b = e.target.closest('[dat
 $('#addClose').addEventListener('click', () => $('#addModal').style.display = 'none');
 
 load();
+savedOnce = new Set(items.filter(i => !i.asset).map(i => i.id)); // already on the branch: no first-save shine
 initViewer();
+bindCard(); setView(view);
 render('all');
 }
 });
