@@ -1,2 +1,2 @@
 // Written by tools/stamp.mjs: a hash of editors/, appended to editor frame addresses so updates skip the cache.
-export const EDITORS_VERSION = '47196c1565';
+export const EDITORS_VERSION = '6bb528d151';
