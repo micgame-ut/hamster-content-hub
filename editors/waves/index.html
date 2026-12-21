@@ -146,6 +146,7 @@ svg text{fill:var(--faint);font-size:8px;font-family:system-ui,sans-serif}
       <span class="sep"></span>
       <button id="fit" title="Fit the depth range to the pattern">Fit</button>
       <label>depth <input id="vmin" type="number" step="any"> to <input id="vmax" type="number" step="any"></label>
+      <label title="Depth units the Chart shows at once (one ring each); scroll the Chart to move deeper, Shift for small steps">rings <input id="vrings" type="number" min="2" step="1"></label>
       <span class="sep"></span>
       <button id="play" title="Play the pattern at game speed, looping (Space)">▶ Play</button>
       <label title="The player's speed: pieces approach at base + speed × multiplier, as in the game">Ship speed <input id="shipspeed" type="range" min="0" max="100" step="1" value="50"> <span id="shipval">50</span></label>
@@ -227,7 +228,10 @@ let plan = []; // the route plan's phases (live, from the hub's context): [{ pha
 let tab = 'patterns', pi = 0, bi = 0, li = 0;
 let sel = new Set();
 let tool = 'select', placeKind = 'linear';
-let view = { dmin: 0, dmax: 10 };
+let view = { dmin: 0, dmax: 10 };                 // the Chart's depth window
+let sview = { dmin: 0, dmax: 10 };                // the depth strip's range: the whole pattern
+let rings = Math.max(2, Math.round(+stored.get('waves.rings') || 6));   // depth units the Chart shows at once
+const WIN_EDGE = 0.25;                            // Chart: pieces this far outside the window still show
 let undo = [], redo = [], postTimer = null;
 const shape = { kind: 'linear', type: 'Ring', count: 8, depth: 0, start: 0, gapWidth: 0, gapCenter: -90, from: -60, to: 60,
   rowY: 0.5, rowSpacing: 0.6, aStep: 30, zStep: 1, zigA: -30, zigB: 30, rings: 3, twist: 15, rFrom: -180, rTo: 180,
@@ -311,19 +315,25 @@ function piecePos(q) { return { angle: q.angle, depth: q.depth }; }
 // ---------- view mapping ----------
 function fitView() {
   const ps = pat() ? pat().pieces : [];
-  if (!ps.length) { view = { dmin: -1, dmax: 9 }; return; }
+  if (!ps.length) { view = { dmin: -1, dmax: 9 }; sview = { ...view }; return; }
   let mn = Math.min(...ps.map(q => q.depth)), mx = Math.max(...ps.map(q => q.depth));
   const span = Math.max(4, mx - mn), pad = span * 0.08;
-  view = { dmin: r2(mn - pad), dmax: r2(mn - pad + span + 2 * pad) };
+  sview = { dmin: r2(mn - pad), dmax: r2(mn - pad + span + 2 * pad) };
+  view = sview.dmax - sview.dmin <= rings ? { ...sview } : { dmin: r2(mn - 0.5), dmax: r2(mn - 0.5 + rings) };   // deep pattern: a window at its front
 }
 const span = () => Math.max(0.001, view.dmax - view.dmin);
+const sspan = () => Math.max(0.001, sview.dmax - sview.dmin);
+/** True when a piece is inside the Chart's depth window. */
+const inWin = q => q.depth >= view.dmin - WIN_EDGE && q.depth <= view.dmax + WIN_EDGE;
+/** Moves the Chart's depth window by step depth units (the strip keeps showing the whole pattern). */
+function shiftWindow(step) { view = { dmin: r2(view.dmin + step), dmax: r2(view.dmax + step) }; $('vmin').value = view.dmin; $('vmax').value = view.dmax; renderPolar(); renderStrip(); }
 const polarR = d => R_OUT - (d - view.dmin) / span() * (R_OUT - R_IN);
 const polarXY = (angle, depth) => { const r = polarR(depth), a = angle * Math.PI / 180; return [r * Math.cos(a), -r * Math.sin(a)]; };
 function polarFrom(x, y) { const r = Math.hypot(x, y); return { angle: wrap(Math.atan2(-y, x) * 180 / Math.PI), depth: view.dmin + (R_OUT - r) / (R_OUT - R_IN) * span() }; }
 let stripW = 600, stripH = 150;
 const SX0 = 34, SY0 = 10;
-const stripXY = (angle, depth) => [SX0 + (depth - view.dmin) / span() * (stripW - SX0 - 10), SY0 + (180 - angle) / 360 * (stripH - SY0 - 12)];
-const stripFrom = (x, y) => ({ depth: view.dmin + (x - SX0) / (stripW - SX0 - 10) * span(), angle: wrap(180 - (y - SY0) / (stripH - SY0 - 12) * 360) });
+const stripXY = (angle, depth) => [SX0 + (depth - sview.dmin) / sspan() * (stripW - SX0 - 10), SY0 + (180 - angle) / 360 * (stripH - SY0 - 12)];
+const stripFrom = (x, y) => ({ depth: sview.dmin + (x - SX0) / (stripW - SX0 - 10) * sspan(), angle: wrap(180 - (y - SY0) / (stripH - SY0 - 12) * 360) });
 
 function svgPoint(svg, ev) { const p = svg.createSVGPoint(); p.x = ev.clientX; p.y = ev.clientY; return p.matrixTransform(svg.getScreenCTM().inverse()); }
 
@@ -375,7 +385,7 @@ function drawZone(svg, q, xy, dLo, dHi, ring) {
 // ---------- pattern views ----------
 function renderPolar() {
   if (play) { renderPlay(); return; }
-  $('polarwrap').querySelector('.vtitle').textContent = viewMode === 'camera' ? 'Game camera · the pattern as its front reaches your ship · far pieces smaller and nearer the middle' : 'Down the tunnel · near outside, far inside · 0° right, 90° top · true widths';
+  $('polarwrap').querySelector('.vtitle').textContent = viewMode === 'camera' ? 'Game camera · the pattern as its front reaches your ship · far pieces smaller and nearer the middle' : 'Down the tunnel · near outside, far inside · 0° right, 90° top · true widths · scroll to move deeper';
   if (viewMode === 'camera') { renderCamera(); return; }
   $('playinfo').textContent = '';
   const svg = $('polar'); svg.replaceChildren();
@@ -384,9 +394,11 @@ function renderPolar() {
     svg.append(el('line', { x1: c * R_IN, y1: s * R_IN, x2: c * (R_OUT + 4), y2: s * (R_OUT + 4), stroke: a % 45 ? '#1f1b2e' : '#2c2840', 'stroke-width': .5 }));
     if (a % 45 === 0) { const t = el('text', { x: c * (R_OUT + 10), y: s * (R_OUT + 10) + 3, 'text-anchor': 'middle' }); t.textContent = `${wrap(a)}°`; svg.append(t); }
   }
-  for (let k = 0; k <= 4; k++) {
-    const d = view.dmin + span() * k / 4, r = polarR(d);
-    svg.append(el('circle', { cx: 0, cy: 0, r, fill: 'none', stroke: k === 0 ? '#3a3352' : '#2c2840', 'stroke-opacity': 1 - k / 4 * (1 - CUE_MIN_ALPHA), 'stroke-width': k === 0 ? 1 : .5 }));
+  svg.append(el('circle', { cx: 0, cy: 0, r: R_OUT, fill: 'none', stroke: '#3a3352', 'stroke-width': 1 }));
+  const ringStep = Math.max(1, Math.ceil(span() / 16));   // one ring per depth unit, thinned past 16
+  for (let d = Math.ceil(view.dmin / ringStep) * ringStep; d <= view.dmax + 1e-9; d += ringStep) {
+    const r = polarR(d), f = (d - view.dmin) / span();
+    svg.append(el('circle', { cx: 0, cy: 0, r, fill: 'none', stroke: '#2c2840', 'stroke-opacity': 1 - f * (1 - CUE_MIN_ALPHA), 'stroke-width': .5 }));
     const t = el('text', { x: 2, y: -r - 1.5 }); t.textContent = r2(d); svg.append(t);
   }
   const p = pat(); if (!p) return;
@@ -395,6 +407,7 @@ function renderPolar() {
   if (drag && drag.moved) snapGuidesPolar(svg, p.pieces[drag.anchor]);
   const ov = overlaps(p);
   p.pieces.forEach((q, i) => {
+    if (!inWin(q)) return;   // outside the depth window: shown in the strip only
     const [x, y] = polarXY(q.angle, q.depth), dr = dotR(q, polarR(q.depth));
     const near = Math.min(1, Math.max(0, 1 - (q.depth - view.dmin) / span()));
     const lifted = drag && drag.moved && drag.orig.has(i), scale = lifted ? LIFT_SCALE : settleScale(i);
@@ -441,12 +454,13 @@ function renderStrip() {
   stripW = host.clientWidth || 600; stripH = host.clientHeight || 150;
   svg.setAttribute('viewBox', `0 0 ${stripW} ${stripH}`); svg.replaceChildren();
   for (const a of [180, 90, 0, -90, -180]) { const [, y] = stripXY(a, view.dmin); svg.append(el('line', { x1: SX0, y1: y, x2: stripW - 10, y2: y, stroke: a ? '#1f1b2e' : '#2c2840' })); const t = el('text', { x: 4, y: y + 3 }); t.textContent = `${a}°`; svg.append(t); }
-  for (let k = 0; k <= 8; k++) { const d = view.dmin + span() * k / 8, [x] = stripXY(0, d); svg.append(el('line', { x1: x, y1: SY0, x2: x, y2: stripH - 12, stroke: '#1d1a2a' })); const t = el('text', { x, y: stripH - 2, 'text-anchor': 'middle' }); t.textContent = r2(d); svg.append(t); }
+  for (let k = 0; k <= 8; k++) { const d = sview.dmin + sspan() * k / 8, [x] = stripXY(0, d); svg.append(el('line', { x1: x, y1: SY0, x2: x, y2: stripH - 12, stroke: '#1d1a2a' })); const t = el('text', { x, y: stripH - 2, 'text-anchor': 'middle' }); t.textContent = r2(d); svg.append(t); }
   const p = pat(); if (!p) return;
-  const zq = zonePiece(); if (zq) drawZone(svg, zq, stripXY, view.dmin, view.dmax, false);
+  if (span() < sspan() - 1e-6) { const [x0] = stripXY(0, Math.max(view.dmin, sview.dmin)), [x1] = stripXY(0, Math.min(view.dmax, sview.dmax)); if (x1 > x0) svg.append(el('rect', { x: x0, y: SY0 - 4, width: x1 - x0, height: stripH - 12 - SY0 + 4, fill: '#f5c5420d', stroke: '#f5c54255', 'stroke-width': 1 })); }
+  const zq = zonePiece(); if (zq) drawZone(svg, zq, stripXY, sview.dmin, sview.dmax, false);
   if (drag && drag.moved) { const a = p.pieces[drag.anchor], [ax, ay] = stripXY(a.angle, a.depth); svg.append(el('line', { x1: SX0, y1: ay, x2: stripW - 10, y2: ay, stroke: '#f5c542', 'stroke-opacity': .6, 'stroke-dasharray': '3 3' }), el('line', { x1: ax, y1: SY0, x2: ax, y2: stripH - 12, stroke: '#f5c542', 'stroke-opacity': .6, 'stroke-dasharray': '3 3' })); }
   const ov = overlaps(p), pxPerRad = (stripH - SY0 - 12) / (2 * Math.PI);
-  p.pieces.forEach((q, i) => { const [x, y] = stripXY(q.angle, q.depth); const g = el('g', { class: 'piece', 'data-i': i }); g.append(glyph(q.kind, x, y, Math.max(DOT_MIN, pxPerRad * footOf(q) / 2 / orbit()) * (drag && drag.moved && drag.orig.has(i) ? LIFT_SCALE : settleScale(i)), pieceStroke(i, ov))); const tt = el('title'); tt.textContent = pieceLabel(q, i); g.append(tt); svg.append(g); });
+  p.pieces.forEach((q, i) => { const [x, y] = stripXY(q.angle, q.depth); const g = el('g', { class: 'piece', 'data-i': i, opacity: sel.has(i) || inWin(q) ? 1 : CUE_MIN_ALPHA }); g.append(glyph(q.kind, x, y, Math.max(DOT_MIN, pxPerRad * footOf(q) / 2 / orbit()) * (drag && drag.moved && drag.orig.has(i) ? LIFT_SCALE : settleScale(i)), pieceStroke(i, ov))); const tt = el('title'); tt.textContent = pieceLabel(q, i); g.append(tt); svg.append(g); });
   for (const gq of ghosts()) { const [x, y] = stripXY(gq.angle, gq.depth); svg.append(glyph(gq.kind, x, y, 3.6, { class: 'ghost', stroke: '#fff', 'stroke-dasharray': '1 1' })); }
   if (play) stripPlayheads(svg, p);
   if (box && box.view === 'strip') svg.append(el('rect', { ...boxRect(), fill: '#f5c54211', stroke: '#f5c542' }));
@@ -502,7 +516,7 @@ function bindView(svg, from, name) {
     if (drag) { const moved = drag.moved, keys = [...drag.orig.keys()]; drag = null; if (moved) { changed(); startSettle(keys); } }
     if (box) {
       const r = boxRect();
-      pat().pieces.forEach((q, i) => { const [x, y] = name === 'polar' ? polarPos(q) : stripXY(q.angle, q.depth); if (x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height) sel.add(i); });
+      pat().pieces.forEach((q, i) => { if (name === 'polar' && viewMode === 'chart' && !inWin(q)) return; const [x, y] = name === 'polar' ? polarPos(q) : stripXY(q.angle, q.depth); if (x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height) sel.add(i); });
       box = null; renderAll();
     }
   };
@@ -1002,7 +1016,7 @@ function renderPlay() {
 function stripPlayheads(svg, p) {
   const tm = timing(p), t = playTime(tm);
   for (const [d, color] of [[tm.dmin + tm.v * t / tm.zs, '#4fd6d0'], [tm.dmin + tm.v * (t - tm.travel) / tm.zs, '#f5c542']]) {
-    if (d < view.dmin || d > view.dmax || d > tm.dmax + 1e-6 && color === '#4fd6d0') continue;
+    if (d < sview.dmin || d > sview.dmax || d > tm.dmax + 1e-6 && color === '#4fd6d0') continue;
     const [x] = stripXY(0, d); svg.append(el('line', { x1: x, y1: SY0 - 4, x2: x, y2: stripH - 12, stroke: color, 'stroke-width': 1.5 }));
   }
 }
@@ -1076,7 +1090,7 @@ function setTool(t) { tool = t; $('tselect').classList.toggle('on', t === 'selec
 function renderAll() {
   if (!data) return;
   $('counts').textContent = `${data.patterns.length} patterns · ${data.bundles.length} bundles · ${data.pools.length} pools`;
-  $('vmin').value = view.dmin; $('vmax').value = view.dmax;
+  $('vmin').value = view.dmin; $('vmax').value = view.dmax; $('vrings').value = rings;
   if (play) togglePlay(false);
   if (tab === 'patterns') { renderPatternList(); renderPatternCard(); renderPalette(); renderInspector(); renderShapes(); renderPolar(); renderStrip(); renderEstimate(); renderChecks(); }
   else if (tab === 'bundles') renderBundles(); else if (tab === 'phases') renderPhases(); else renderPools();
@@ -1128,6 +1142,11 @@ $('vchart').onclick = () => setViewMode('chart'); $('vcam').onclick = () => setV
 setViewMode(viewMode);
 $('shipspeed').oninput = e => { shipSpeed = +e.target.value; $('shipval').textContent = shipSpeed; if (data && tab === 'patterns') renderEstimate(); };
 $('vmin').onchange = $('vmax').onchange = () => { const a = +$('vmin').value, b = +$('vmax').value; if (b > a) view = { dmin: a, dmax: b }; renderAll(); };
+$('vrings').onchange = () => { rings = Math.max(2, Math.round(+$('vrings').value || 6)); stored.set('waves.rings', String(rings)); view = { dmin: view.dmin, dmax: r2(view.dmin + rings) }; renderAll(); };
+$('polar').addEventListener('wheel', ev => {   // Chart: scroll the depth window (down = deeper, Shift = quarter steps)
+  if (!data || play || viewMode !== 'chart' || !ev.deltaY) return;
+  ev.preventDefault(); shiftWindow((ev.shiftKey ? 0.25 : 1) * Math.sign(ev.deltaY));
+}, { passive: false });
 $('psearch').oninput = renderPatternList;
 $('undo').onclick = () => step(undo, redo); $('redo').onclick = () => step(redo, undo);
 document.addEventListener('keydown', onKey);
