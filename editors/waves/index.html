@@ -107,6 +107,13 @@ svg text{fill:var(--faint);font-size:8px;font-family:system-ui,sans-serif}
 @keyframes star{0%{transform:scale(0) rotate(0)}45%{transform:scale(1) rotate(60deg)}100%{transform:scale(0) rotate(150deg)}}
 #etoast{position:fixed;bottom:40px;left:50%;transform:translate(-50%,10px);opacity:0;display:flex;gap:10px;align-items:center;background:var(--panel2);border:1px solid var(--line);border-left:3px solid var(--gold);border-radius:8px;padding:7px 12px;box-shadow:0 8px 24px #0009;transition:opacity .2s,transform .25s cubic-bezier(.2,.9,.3,1.3);pointer-events:none;z-index:45}
 #etoast.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+/* Stamp editor: a flat, true-proportion grid of the unrolled tube. */
+#stampdlg{position:fixed;inset:0;z-index:30;background:#000a;display:flex;align-items:center;justify-content:center}
+#stampdlg .box{width:min(1280px,97vw);height:min(760px,94vh);background:var(--panel);border:1px solid var(--line);border-radius:10px;display:flex;flex-direction:column;padding:10px 12px;gap:6px}
+#stampdlg .row>label{min-width:0}
+#stampsvg{flex:1;min-height:0;width:100%;background:#0f0d18;border:1px solid var(--line);border-radius:8px;user-select:none;touch-action:none;cursor:crosshair}
+#stampsvg text{font-size:.32px;fill:var(--faint)}
+#stamphint{color:var(--faint);font-size:11.5px}
 @media (prefers-reduced-motion:reduce){.star{display:none}#etoast{transition:opacity .2s}}
 </style>
 </head>
@@ -189,6 +196,7 @@ svg text{fill:var(--faint);font-size:8px;font-family:system-ui,sans-serif}
   <section id="phasesHost"></section>
 </main>
 
+<div id="stampdlg" class="hidden"><div class="box"><div id="stamphead" class="row"></div><svg id="stampsvg"></svg><div id="stamphint"></div></div></div>
 <div id="sparks"></div>
 <div id="etoast" role="status"><span id="etoasttext"></span><button id="etoastundo" type="button">Undo</button></div>
 <script>
@@ -213,6 +221,8 @@ const RANGE_MAX = 40;                              // chase range slider maximum
 const FOOT_FALLBACK = 0.7, DOT_MIN = 2.5;          // true-size dots: width when the catalog has none, smallest drawn radius
 const OVERLAP_SHARE = 0.9;                         // pieces overlap when their centres are closer than this × their average width
 const OVERLAP_COLOR = '#ff4d4d';
+const STAMP_ROWS = 8, SHIP_WIDTH = 0.9;            // stamp grid: default depth shown; the ship's width (units) for the cursor ring
+const STAMP_SNAPS = [0.25, 0.5, 1, 0];             // stamp grid snap choices (units round the orbit and in depth; 0 = off)
 // The hub's sandboxed frame has no origin, so storage throws there: remember the view only where storage works.
 const stored = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch { /* sandboxed */ } } };
 let viewMode = stored.get('waves.viewMode') === 'camera' ? 'camera' : 'chart';  // polar view: chart or game camera
@@ -235,7 +245,9 @@ const WIN_EDGE = 0.25;                            // Chart: pieces this far outs
 let undo = [], redo = [], postTimer = null;
 const shape = { kind: 'linear', type: 'Ring', count: 8, depth: 0, start: 0, gapWidth: 0, gapCenter: -90, from: -60, to: 60,
   rowY: 0.5, rowSpacing: 0.6, aStep: 30, zStep: 1, zigA: -30, zigB: 30, rings: 3, twist: 15, rFrom: -180, rTo: 180,
-  zRange: 0, minGap: 10, jitterA: 0, jitterZ: 0, seed: 1, preview: false };
+  zRange: 0, minGap: 10, jitterA: 0, jitterZ: 0, seed: 1, preview: false,
+  stamp: '', mirror: false, altMirror: false, sAStep: 0, sZStep: 7 };
+let stampEd = null;                                // the open stamp editor: { id, sel:Set, drag, snap, rows, brush:{ kind, size } }
 
 // ---------- helpers ----------
 const r2 = v => Math.round(v * 100) / 100, r3 = v => Math.round(v * 1000) / 1000;
@@ -685,8 +697,11 @@ const SHAPES = {
   Spiral: [['start', 'Start angle'], ['aStep', 'Angle step'], ['zStep', 'Depth step']],
   Zigzag: [['zigA', 'Angle A'], ['zigB', 'Angle B'], ['zStep', 'Depth step']],
   Twist: [['rings', 'Rings'], ['zStep', 'Depth step'], ['twist', 'Twist per ring'], ['start', 'Start angle'], ['gapWidth', 'Gap width'], ['gapCenter', 'Gap centre']],
-  Random: [['rFrom', 'From angle'], ['rTo', 'To angle'], ['zRange', 'Depth range'], ['minGap', 'Min gap']]
+  Random: [['rFrom', 'From angle'], ['rTo', 'To angle'], ['zRange', 'Depth range'], ['minGap', 'Min gap']],
+  Stamp: [['start', 'Angle'], ['sAStep', 'Angle step'], ['sZStep', 'Depth step']]
 };
+const stamps = () => data.stamps || [];
+const stampOf = id => stamps().find(st => st.id === id);
 function ringAngle(i, n) {
   if (shape.gapWidth > 0) { const st = n > 1 ? (360 - shape.gapWidth) / (n - 1) : 0; return shape.gapCenter + shape.gapWidth / 2 + st * i; }
   return shape.start + 360 * i / n;
@@ -701,6 +716,7 @@ function arcAngle(i, n) {
 }
 function ghosts() {
   if (tab !== 'patterns' || !shape.preview || !pat()) return [];
+  if (shape.type === 'Stamp') return stampGhosts();
   const n = Math.max(1, Math.round(shape.count)), out = [], rnd = mulberry(shape.seed), R = orbit();
   const total = shape.type === 'Twist' ? n * Math.max(1, Math.round(shape.rings)) : n;
   const randomAngles = [];
@@ -725,24 +741,155 @@ function ghosts() {
   }
   return out;
 }
+/** The chosen stamp placed Copies times: each copy turned by Angle step and moved by Depth step, mirrored left-right
+ *  when Mirror is on (every other copy flips too with Alternate, for a left/right gait). */
+function stampGhosts() {
+  const st = stampOf(shape.stamp); if (!st) return [];
+  const n = Math.max(1, Math.round(shape.count)), out = [], rnd = mulberry(shape.seed);
+  for (let r = 0; r < n; r++) {
+    const flip = shape.mirror !== (shape.altMirror && r % 2 === 1);
+    for (const q of st.pieces) {
+      let angle = shape.start + shape.sAStep * r + (flip ? -q.angle : q.angle), depth = shape.depth + shape.sZStep * r + q.depth;
+      if (shape.jitterA) angle += (rnd() * 2 - 1) * shape.jitterA; if (shape.jitterZ) depth += (rnd() * 2 - 1) * shape.jitterZ;
+      out.push({ kind: q.kind, angle: r2(wrap(angle)), depth: r3(depth), size: q.size });
+    }
+  }
+  return out;
+}
 function renderShapes() {
   const c = $('shapes');
+  if (shape.type === 'Stamp' && !stampOf(shape.stamp)) shape.stamp = (stamps()[0] || {}).id || '';
+  const isStamp = shape.type === 'Stamp';
   const fields = SHAPES[shape.type].map(([k, label]) => `<div class="row"><label>${label}</label><input data-s="${k}" type="number" step="any" value="${shape[k]}"></div>`).join('');
   c.innerHTML = `<h2>Shapes</h2>
     <div class="btns">${Object.keys(SHAPES).map(s => `<button data-shape="${s}" class="${s === shape.type ? 'on' : ''}">${s}</button>`).join('')}</div>
-    <div class="row"><label>Kind</label>${kindSelect('skind', shape.kind)}</div>
-    <div class="row"><label>${shape.type === 'Twist' ? 'Per ring' : 'Count'}</label><input data-s="count" type="number" min="1" step="1" value="${shape.count}"><label style="min-width:0">Depth</label><input data-s="depth" type="number" step="any" value="${shape.depth}"></div>
+    ${isStamp ? `<div class="row"><label>Stamp</label><select id="sstamp">${stamps().map(st => `<option value="${esc(st.id)}"${st.id === shape.stamp ? ' selected' : ''}>${esc(st.name)} (${st.pieces.length})</option>`).join('') || '<option value="">no stamps yet</option>'}</select></div>
+    <div class="btns"><button id="stedit" ${stampOf(shape.stamp) ? '' : 'disabled'} title="Open the flat grid editor">Edit</button><button id="stnew">New stamp</button><button id="stfrom" ${pat() && pat().pieces.length ? '' : 'disabled'} title="The selected pieces (or the whole pattern) as a new stamp">From selection</button></div>
+    <div class="row"><label>Mirror</label><input id="smir" type="checkbox" ${shape.mirror ? 'checked' : ''}><label style="min-width:0">Alternate</label><input id="salt" type="checkbox" ${shape.altMirror ? 'checked' : ''} title="Every other copy is mirrored: a left/right gait"></div>` : `<div class="row"><label>Kind</label>${kindSelect('skind', shape.kind)}</div>`}
+    <div class="row"><label>${shape.type === 'Twist' ? 'Per ring' : isStamp ? 'Copies' : 'Count'}</label><input data-s="count" type="number" min="1" step="1" value="${shape.count}"><label style="min-width:0">Depth</label><input data-s="depth" type="number" step="any" value="${shape.depth}"></div>
     ${fields}
     ${shape.type !== 'Random' ? `<div class="row"><label>Jitter</label><input data-s="jitterA" type="number" min="0" step="any" value="${shape.jitterA}" title="Angle, degrees either way"><input data-s="jitterZ" type="number" min="0" step="any" value="${shape.jitterZ}" title="Depth either way"></div>` : ''}
     ${shape.type === 'Random' || shape.jitterA || shape.jitterZ ? `<div class="row"><label>Seed</label><input data-s="seed" type="number" step="1" value="${shape.seed}"><button id="sreroll">Reroll</button></div>` : ''}
     <div class="row"><label>Preview</label><input id="sprev" type="checkbox" ${shape.preview ? 'checked' : ''}><button id="sadd" class="primary" ${pat() && shape.preview ? '' : 'disabled'}>Add ${ghosts().length || ''} to pattern</button></div>
-    <div class="row"><span class="hint">${shape.type === 'Row' ? 'A straight row off the orbit, like the builder.' : 'Matches the Unity Pattern Builder.'}</span></div>`;
+    <div class="row"><span class="hint">${shape.type === 'Row' ? 'A straight row off the orbit, like the builder.' : isStamp ? 'Stamps are drawn flat (round the orbit × depth) and shared in waves.json.' : 'Matches the Unity Pattern Builder.'}</span></div>`;
   c.querySelectorAll('[data-shape]').forEach(b => b.onclick = () => { shape.type = b.dataset.shape; shape.preview = true; renderShapes(); renderPolar(); renderStrip(); });
   c.querySelectorAll('[data-s]').forEach(i => i.onchange = () => { const k = i.dataset.s; let v = +i.value || 0; shape.preview = true; if (k === 'count' || k === 'rings') v = Math.max(1, Math.round(v)); if (k === 'minGap' || k === 'jitterA' || k === 'jitterZ') v = Math.max(0, v); shape[k] = v; renderShapes(); renderPolar(); renderStrip(); });
-  $('skind').onchange = e => { shape.kind = e.target.value; shape.preview = true; renderPolar(); renderStrip(); };
+  if ($('skind')) $('skind').onchange = e => { shape.kind = e.target.value; shape.preview = true; renderPolar(); renderStrip(); };
+  if (isStamp) {
+    $('sstamp').onchange = e => { shape.stamp = e.target.value; shape.preview = true; renderShapes(); renderPolar(); renderStrip(); };
+    $('stedit').onclick = () => openStamp(shape.stamp);
+    $('stnew').onclick = () => newStamp([]);
+    $('stfrom').onclick = () => { const p = pat(); newStamp(sel.size ? [...sel].map(i => p.pieces[i]) : p.pieces); };
+    $('smir').onchange = e => { shape.mirror = e.target.checked; shape.preview = true; renderPolar(); renderStrip(); };
+    $('salt').onchange = e => { shape.altMirror = e.target.checked; shape.preview = true; renderPolar(); renderStrip(); };
+  }
   $('sprev').onchange = e => { shape.preview = e.target.checked; renderPolar(); renderStrip(); };
   if ($('sreroll')) $('sreroll').onclick = () => { shape.seed = Math.floor(Math.random() * 1e6); renderShapes(); renderPolar(); renderStrip(); };
-  $('sadd').onclick = () => { const add = ghosts(); if (!add.length) return; edit(() => { const p = pat(), start = p.pieces.length; for (const g of add) { const q = { kind: g.kind, angle: 0, depth: 0 }; setPiece(q, 'angle', g.angle); if (g.radius !== undefined) setPiece(q, 'radius', g.radius); setPiece(q, 'depth', g.depth); p.pieces.push(q); } sel = new Set(p.pieces.map((_, i) => i).filter(i => i >= start)); }); shape.preview = false; fitView(); renderAll(); sparklePieces([...sel], 2); };
+  $('sadd').onclick = () => { const add = ghosts(); if (!add.length) return; edit(() => { const p = pat(), start = p.pieces.length; for (const g of add) { const q = { kind: g.kind, angle: 0, depth: 0 }; setPiece(q, 'angle', g.angle); if (g.radius !== undefined) setPiece(q, 'radius', g.radius); setPiece(q, 'depth', g.depth); if (g.size !== undefined) setPiece(q, 'size', g.size); p.pieces.push(q); } sel = new Set(p.pieces.map((_, i) => i).filter(i => i >= start)); }); shape.preview = false; fitView(); renderAll(); sparklePieces([...sel], 2); };
+}
+
+// ---------- stamp editor ----------
+// A stamp is laid out flat at true proportions: across is round the orbit (360° = the orbit's circumference in units,
+// wrapping edge to edge), down is depth. Its origin (0°, depth 0) goes where the Shapes card's Angle and Depth say.
+const circ = () => 2 * Math.PI * orbit();
+const stX = angle => angle / 360 * circ();
+/** A new stamp from pieces (centred on their mean angle, nearest at depth 0), then the editor opens on it. */
+function newStamp(src) {
+  let sx = 0, sy = 0; for (const q of src) { sx += Math.cos(q.angle * Math.PI / 180); sy += Math.sin(q.angle * Math.PI / 180); }
+  const c = src.length ? Math.atan2(sy, sx) * 180 / Math.PI : 0, d0 = src.length ? Math.min(...src.map(q => q.depth)) : 0;
+  const name = `Stamp ${stamps().length + 1}`, id = uniqueId(name, stamps());
+  edit(() => {
+    data.stamps = data.stamps || [];
+    data.stamps.push({ id, name, pieces: src.filter(q => q.radius === undefined).map(q => { const o = { kind: q.kind, angle: r2(wrap(q.angle - c)), depth: r3(q.depth - d0) }; if (q.size !== undefined) o.size = q.size; return o; }) });
+  });
+  shape.type = 'Stamp'; shape.stamp = id; shape.preview = true; openStamp(id);
+}
+function openStamp(id) {
+  const st = stampOf(id); if (!st) return;
+  const deepest = st.pieces.length ? Math.max(...st.pieces.map(q => q.depth)) : 0;
+  stampEd = { id, sel: new Set(), drag: null, snap: (stampEd && stampEd.snap) ?? 0.25, rows: Math.max(STAMP_ROWS, Math.ceil(deepest) + 2), brush: (stampEd && stampEd.brush) || { kind: placeKind, size: 1 }, cursor: null };
+  $('stampdlg').classList.remove('hidden'); renderStampEd();
+}
+function closeStamp() { stampEd = null; $('stampdlg').classList.add('hidden'); renderAll(); }
+function stampSnap(v) { return stampEd.snap > 0 ? Math.round(v / stampEd.snap) * stampEd.snap : v; }
+/** Grid point to a stamp piece position (snapped, wrapped round the orbit). */
+function stampFrom(x, y) { return { angle: r2(wrap(stampSnap(x) / circ() * 360)), depth: r3(Math.max(0, stampSnap(y))) }; }
+function renderStampEd() {
+  const st = stampOf(stampEd.id); if (!st) { closeStamp(); return; }
+  const C = circ(), rows = stampEd.rows, b = stampEd.brush;
+  $('stamphead').innerHTML = `<h2 style="margin:0 6px 0 0">Stamp</h2><input id="stname" type="text" value="${esc(st.name)}" style="width:170px">
+    <label>Brush</label>${kindSelect('stkind', b.kind)}<label>size</label><input id="stsize" type="number" min="0.2" max="3" step="0.05" value="${b.size}">
+    <label>Snap</label><select id="stsnap">${STAMP_SNAPS.map(v => `<option value="${v}"${v === stampEd.snap ? ' selected' : ''}>${v ? v + ' u' : 'off'}</option>`).join('')}</select>
+    <label>Depth shown</label><input id="strows" type="number" min="2" step="1" value="${rows}">
+    <span class="hint">${st.pieces.length} pieces${stampEd.sel.size ? ` · ${stampEd.sel.size} selected` : ''}</span><span style="flex:1"></span>
+    <button id="stdel" class="danger">Delete stamp</button><button id="stdone" class="primary">Done</button>`;
+  $('stname').onchange = e => { const name = e.target.value.trim(); if (!name) return renderStampEd(); edit(() => { const s2 = stampOf(stampEd.id); s2.name = name; s2.id = uniqueId(name, stamps(), s2); if (shape.stamp === stampEd.id) shape.stamp = s2.id; stampEd.id = s2.id; }); };
+  $('stkind').onchange = e => { stampEd.brush.kind = e.target.value; };
+  $('stsize').onchange = e => { const v = +e.target.value; stampEd.brush.size = v > 0 ? Math.min(3, Math.max(0.2, v)) : 1; renderStampEd(); };
+  $('stsnap').onchange = e => { stampEd.snap = +e.target.value; };
+  $('strows').onchange = e => { stampEd.rows = Math.max(2, Math.round(+e.target.value || STAMP_ROWS)); renderStampEd(); };
+  $('stdone').onclick = closeStamp;
+  $('stdel').onclick = () => { const id = stampEd.id; edit(() => { data.stamps = stamps().filter(x => x.id !== id); if (!data.stamps.length) delete data.stamps; }); closeStamp(); undoToast('Deleted the stamp'); };
+  $('stamphint').innerHTML = 'Click: place the brush piece · drag: move · <span class="kbd">Shift</span>-click: erase · <span class="kbd">Del</span>: erase the selection · arrows: nudge · the dashed ring is the ship\'s width · red: overlapping · <span class="kbd">Esc</span>: done';
+  drawStampGrid();
+}
+/** The stamp grid alone (redrawn on every mouse move for the ship ring, without touching the header's inputs). */
+function drawStampGrid() {
+  const st = stampOf(stampEd.id); if (!st) return;
+  const C = circ(), rows = stampEd.rows;
+  const svg = $('stampsvg'); svg.replaceChildren();
+  svg.setAttribute('viewBox', `${-C / 2 - 0.3} -1.2 ${C + 0.6} ${rows + 1.8}`); svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+  svg.append(el('rect', { x: -C / 2, y: -0.5, width: C, height: rows + 0.5, fill: '#0c0a14' }));
+  for (let d = 0; d <= rows + 1e-6; d += 0.25) { const major = Math.abs(d - Math.round(d)) < 1e-6; svg.append(el('line', { x1: -C / 2, y1: d, x2: C / 2, y2: d, stroke: major ? '#2c2840' : '#1a1727', 'stroke-width': major ? .03 : .015 })); if (major) { const t = el('text', { x: -C / 2 - 0.08, y: d + 0.1, 'text-anchor': 'end' }); t.textContent = d; svg.append(t); } }
+  for (let a = -180; a <= 180; a += 15) { const x = stX(a), major = a % 45 === 0; svg.append(el('line', { x1: x, y1: -0.5, x2: x, y2: rows, stroke: a === 0 ? '#5a4a1a' : major ? '#2c2840' : '#1a1727', 'stroke-width': major ? .03 : .015 })); if (major) { const t = el('text', { x, y: -0.65, 'text-anchor': 'middle' }); t.textContent = `${a}°`; svg.append(t); } }
+  const t0 = el('text', { x: C / 2, y: -0.95, 'text-anchor': 'end' }); t0.textContent = 'round the orbit →  ·  depth ↓ (top = nearest)  ·  gold cross = the stamp\'s origin'; svg.append(t0);
+  svg.append(el('path', { d: 'M-0.25 0H0.25M0 -0.25V0.25', stroke: 'var(--gold)', 'stroke-width': .04 }));
+  const ov = overlaps({ pieces: st.pieces });
+  st.pieces.forEach((q, i) => {
+    for (const shift of [-C, 0, C]) {   // copies past the edges show the wrap
+      const x = stX(q.angle) + shift; if (x < -C / 2 - 1 || x > C / 2 + 1) continue;
+      const g = el('g', { class: 'piece', 'data-i': i });
+      g.append(glyph(q.kind, x, q.depth, footOf(q) / 2, stampEd.sel.has(i) ? { stroke: '#fff', 'stroke-width': .06 } : ov.has(i) ? { stroke: OVERLAP_COLOR, 'stroke-width': .06 } : { stroke: '#0009', 'stroke-width': .025 }));
+      const tt = el('title'); tt.textContent = pieceLabel(q, i); g.append(tt); svg.append(g);
+    }
+  });
+  if (stampEd.cursor && !stampEd.drag) svg.append(el('circle', { cx: stampEd.cursor.x, cy: stampEd.cursor.y, r: SHIP_WIDTH / 2, fill: 'none', stroke: '#7ee07e', 'stroke-width': .03, 'stroke-dasharray': '.08 .06', 'pointer-events': 'none' }));
+}
+function stampPieceAt(ev) { const g = ev.target.closest && ev.target.closest('.piece'); return g ? +g.dataset.i : -1; }
+(function bindStamp() {
+  const svg = $('stampsvg');
+  svg.addEventListener('pointerdown', ev => {
+    if (!stampEd) return; const st = stampOf(stampEd.id); if (!st) return;
+    const p = svgPoint(svg, ev), i = stampPieceAt(ev);
+    if (i >= 0 && ev.shiftKey) { edit(() => { st.pieces.splice(i, 1); stampEd.sel.clear(); }); return; }
+    if (i >= 0) { if (!stampEd.sel.has(i)) stampEd.sel = new Set([i]); stampEd.drag = { x0: p.x, y0: p.y, moved: false, from: [...stampEd.sel].map(j => ({ j, a: st.pieces[j].angle, d: st.pieces[j].depth })) }; svg.setPointerCapture(ev.pointerId); renderStampEd(); return; }
+    const at = stampFrom(p.x, p.y), q = { kind: stampEd.brush.kind, angle: at.angle, depth: at.depth };
+    if (stampEd.brush.size !== 1) q.size = r3(stampEd.brush.size);
+    edit(() => { st.pieces.push(q); stampEd.sel = new Set([st.pieces.length - 1]); });
+  });
+  svg.addEventListener('pointermove', ev => {
+    if (!stampEd) return; const p = svgPoint(svg, ev), dr = stampEd.drag;
+    if (!dr) { stampEd.cursor = { x: p.x, y: p.y }; drawStampGrid(); return; }
+    const st = stampOf(stampEd.id);
+    if (!dr.moved) { if (Math.hypot(p.x - dr.x0, p.y - dr.y0) < 0.08) return; before(); dr.moved = true; }
+    const dx = stampSnap(p.x - dr.x0), dy = stampSnap(p.y - dr.y0);
+    for (const f of dr.from) { const q = st.pieces[f.j]; q.angle = r2(wrap(f.a + dx / circ() * 360)); q.depth = r3(Math.max(0, f.d + dy)); }
+    drawStampGrid();
+  });
+  const up = () => { if (!stampEd || !stampEd.drag) return; const moved = stampEd.drag.moved; stampEd.drag = null; if (moved) changed(); else renderStampEd(); };
+  svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', up);
+  svg.addEventListener('pointerleave', () => { if (stampEd && !stampEd.drag) { stampEd.cursor = null; drawStampGrid(); } });
+})();
+/** Keys while the stamp editor is open: Esc closes, Delete erases the selection, arrows nudge by the snap. */
+function stampKey(ev, k, typing) {
+  if (typing) return;
+  const st = stampOf(stampEd.id); if (!st) return;
+  if (k === 'escape') { ev.preventDefault(); closeStamp(); }
+  else if ((k === 'delete' || k === 'backspace') && stampEd.sel.size) { ev.preventDefault(); edit(() => { st.pieces = st.pieces.filter((_, i) => !stampEd.sel.has(i)); stampEd.sel.clear(); }); }
+  else if (k.startsWith('arrow') && stampEd.sel.size) {
+    ev.preventDefault(); const u = (stampEd.snap || 0.25) * (ev.shiftKey ? 4 : 1);
+    edit(() => { for (const i of stampEd.sel) { const q = st.pieces[i]; if (k === 'arrowleft') q.angle = r2(wrap(q.angle - u / circ() * 360)); if (k === 'arrowright') q.angle = r2(wrap(q.angle + u / circ() * 360)); if (k === 'arrowup') q.depth = r3(Math.max(0, q.depth - u)); if (k === 'arrowdown') q.depth = r3(q.depth + u); } });
+  }
 }
 
 // ---------- checks ----------
@@ -1100,6 +1247,7 @@ function renderAll() {
   if (play) togglePlay(false);
   if (tab === 'patterns') { renderPatternList(); renderPatternCard(); renderPalette(); renderInspector(); renderShapes(); renderPolar(); renderStrip(); renderEstimate(); renderChecks(); }
   else if (tab === 'bundles') renderBundles(); else if (tab === 'phases') renderPhases(); else renderPools();
+  if (stampEd) renderStampEd();
 }
 function onKey(ev) {
   if (!data) return;
@@ -1107,6 +1255,7 @@ function onKey(ev) {
   const mod = ev.ctrlKey || ev.metaKey, k = ev.key.toLowerCase();
   if (mod && k === 'z' && !typing) { ev.preventDefault(); ev.shiftKey ? step(redo, undo) : step(undo, redo); return; }
   if (mod && k === 'y' && !typing) { ev.preventDefault(); step(redo, undo); return; }
+  if (stampEd) { stampKey(ev, k, typing); return; }
   if (typing || tab !== 'patterns' || !pat()) return;
   if (mod && k === 'a') { ev.preventDefault(); sel = new Set(pat().pieces.map((_, i) => i)); renderAll(); }
   else if (mod && k === 'd') { ev.preventDefault(); duplicateSelection(); }
