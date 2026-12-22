@@ -21,7 +21,11 @@ button.danger{border-color:#5a2730;color:#ffb0b0}
 button.arm{background:#5a2730;border-color:var(--red);color:#fff}
 button:disabled{opacity:.4;cursor:default}
 input[type=text],input[type=number],select,textarea{background:#0f0d18;border:1px solid var(--line);border-radius:5px;padding:3px 6px}
-input[type=number]{width:70px}
+input[type=number]{width:70px;cursor:ew-resize;-moz-appearance:textfield}
+input[type=number]:focus{cursor:text}
+input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+body.scrubbing,body.scrubbing *{cursor:ew-resize!important;user-select:none}
+input[type=range]{accent-color:var(--gold)}
 input:invalid{border-color:var(--red)}
 textarea{width:100%;resize:vertical;min-height:40px}
 h2{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);margin:0 0 8px}
@@ -220,6 +224,9 @@ const DENSITY_BIN_S = 0.25;                        // estimate bar: arrivals are
 const TUNNEL_STEP = 5;                             // play preview: world units between the scrolling tunnel rings
 const ZONE_COLOR = '#ff7a3c', ZONE_STEP = 3;       // chase range zone: colour, angle step of its outline (°)
 const RANGE_MAX = 40;                              // chase range slider maximum (units)
+const HOLD_MIN = 1, HOLD_MAX = 40;                 // aggro range (hold distance) slider limits (units)
+const DEPTH_SLIDER_MIN = -5, DEPTH_SLIDER_MAX = 60; // depth slider limits (widened to fit the piece's own depth)
+const SCRUB_PX = 4, SCRUB_UNIT = 0.1;              // number boxes: pixels per drag step; change per step when the box sets none
 const FOOT_FALLBACK = 0.7, DOT_MIN = 2.5;          // true-size dots: width when the catalog has none, smallest drawn radius
 const OVERLAP_SHARE = 0.9;                         // pieces overlap when their centres are closer than this × their average width
 const OVERLAP_COLOR = '#ff4d4d';
@@ -312,6 +319,35 @@ function changed() {
 function edit(fn) { before(); fn(); changed(); }
 function step(from, to) { if (!from.length) return; to.push(JSON.stringify(data)); data = JSON.parse(from.pop()); clampIndexes(); sel = new Set([...sel].filter(i => pat() && i < pat().pieces.length)); changed(); }
 function clampIndexes() { pi = Math.min(pi, Math.max(0, data.patterns.length - 1)); bi = Math.min(bi, Math.max(0, data.bundles.length - 1)); li = Math.min(li, Math.max(0, data.pools.length - 1)); }
+
+// ---------- drag to change numbers ----------
+// Every number box can be dragged left or right to change it (Shift = fine, Ctrl = coarse); a plain click still types.
+// It sends 'input' while dragging and one 'change' on release, so a drag is one undo step. The change per step is the
+// box's data-scrub, else its step, else SCRUB_UNIT; min and max hold.
+document.addEventListener('pointerdown', e => {
+  const el = e.target;
+  if (!(el instanceof HTMLInputElement) || el.type !== 'number' || el.disabled || e.button !== 0 || document.activeElement === el) return;
+  e.preventDefault(); // no focus until we know it's a click, not a drag
+  const x0 = e.clientX, start = el.value, base = parseFloat(el.value !== '' ? el.value : el.placeholder) || 0;
+  const stepAttr = parseFloat(el.dataset.scrub || el.step), unit = isFinite(stepAttr) && stepAttr > 0 ? stepAttr : SCRUB_UNIT;
+  const min = el.min !== '' ? +el.min : -Infinity, max = el.max !== '' ? +el.max : Infinity;
+  let dragging = false;
+  const move = ev => {
+    const dx = ev.clientX - x0;
+    if (!dragging) { if (Math.abs(dx) < SCRUB_PX) return; dragging = true; document.body.classList.add('scrubbing'); }
+    const k = ev.shiftKey ? 0.1 : ev.ctrlKey || ev.metaKey ? 10 : 1;
+    const v = +Math.min(max, Math.max(min, base + Math.trunc(dx / SCRUB_PX) * unit * k)).toFixed(4);
+    if (String(v) !== el.value) { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); }
+  };
+  const up = () => {
+    window.removeEventListener('pointermove', move);
+    if (!dragging) { el.focus(); el.select(); return; }
+    document.body.classList.remove('scrubbing');
+    if (el.value !== start) el.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', up, { once: true });
+});
 
 // ---------- piece field rules ----------
 function setPiece(q, key, v) {
@@ -621,22 +657,25 @@ function renderInspector() {
   c.innerHTML = `<h2>Piece ${idx[0] + 1}</h2>
     <div class="row"><label>Kind</label>${kindSelect('ikind', q.kind)}</div>
     <div class="row"><label>Name</label><input id="iname" type="text" value="${esc(q.name || '')}" placeholder="${esc((k ? k.label : q.kind) + ' ' + (idx[0] + 1))}" style="flex:1"></div>
-    <div class="row"><label>Angle</label><input id="iangle" type="number" step="any" value="${q.angle}"><span class="hint">°</span><label style="min-width:0">Spin</label><input id="ispin" type="number" step="any" value="${q.spin || 0}"></div>
-    <div class="row"><label>Depth</label><input id="idepth" type="number" step="any" value="${q.depth}"></div>
+    ${sliderRow('iangle', 'Angle', q.angle, q.angle, -180, 180, 1, undefined, 'Degrees round the ring (0 = right, 90 = top)')}
+    <div class="row"><label>Spin</label><input id="ispin" type="number" step="any" data-scrub="1" value="${q.spin || 0}"><span class="hint">° (drag to change)</span></div>
+    ${sliderRow('idepth', 'Depth', q.depth, q.depth, Math.min(DEPTH_SLIDER_MIN, Math.floor(q.depth)), Math.max(DEPTH_SLIDER_MAX, Math.ceil(q.depth)), 0.25, undefined, 'Depth along the tube (lower arrives first)')}
     <div class="row"><label>On orbit</label><input id="iorbit" type="checkbox" ${q.radius === undefined ? 'checked' : ''}>${q.radius === undefined ? `<span class="hint">radius ${orbit()}</span>` : `<input id="iradius" type="number" min="0" step="any" value="${q.radius}"><span class="hint">orbit is ${orbit()}</span>`}</div>
     <div class="row"><label>Path</label>${optionSelect('ipath', cat.paths, q.path, 'Prefab default')}</div>
     <div class="row"><label>Affix</label>${optionSelect('iaffix', cat.affixes, q.affix, 'Prefab default')}</div>
     <div class="row"><label>Spiral speed</label><input id="ispiral" type="number" step="any" value="${num(q.spiralSpeed)}" placeholder="default"><span class="hint">spiral rocks</span></div>
     ${sizeRow([q])}
     ${chaseRangeOf(q) !== undefined ? `<div class="row"><label>Chase range</label><input id="irangeS" type="range" min="0" max="${RANGE_MAX}" step="0.5" value="${chaseRangeOf(q)}" style="flex:1 1 60px;min-width:0"><input id="irange" type="number" min="0" step="any" style="width:52px" value="${num(q.chaseRange)}" placeholder="${k.chaseRange}" title="Blank = the prefab's ${k.chaseRange}"></div>` : ''}
+    ${k && k.holdDistance !== undefined ? sliderRow('ihold', 'Aggro range', q.holdDistance ?? k.holdDistance, num(q.holdDistance), HOLD_MIN, Math.max(HOLD_MAX, k.holdDistance), 0.5, k.holdDistance, `How far ahead of the ship it stops riding the pattern and holds to attack. Blank = the prefab's ${k.holdDistance}`) : ''}
     <div class="row"><label>Phase timing</label><input id="ph0" type="number" min="0" step="any" value="${num(ph.solid)}" placeholder="solid" title="Solid seconds"><input id="ph1" type="number" min="0" step="any" value="${num(ph.phased)}" placeholder="phased" title="Phased seconds"></div>
     <div class="row"><label></label><input id="ph2" type="number" min="0" step="any" value="${num(ph.flicker)}" placeholder="flicker" title="Flicker seconds"><input id="ph3" type="number" min="0.001" step="any" value="${num(ph.interval)}" placeholder="interval" title="Flicker interval"><span class="hint">blank = default</span></div>
     ${toolButtons()}`;
   $('ikind').onchange = e => edit(() => { q.kind = e.target.value; });
   $('iname').onchange = e => edit(() => setPiece(q, 'name', e.target.value.trim() || undefined));
-  $('iangle').onchange = e => edit(() => setPiece(q, 'angle', +e.target.value || 0));
+  bindSlider('iangle', q, 'angle', undefined, v => v);
   $('ispin').onchange = e => edit(() => setPiece(q, 'spin', +e.target.value || 0));
-  $('idepth').onchange = e => edit(() => setPiece(q, 'depth', +e.target.value || 0));
+  bindSlider('idepth', q, 'depth', undefined, v => v);
+  if ($('iholdS')) bindSlider('ihold', q, 'holdDistance', k.holdDistance, v => Math.max(HOLD_MIN, v));
   $('iorbit').onchange = e => edit(() => setPiece(q, 'radius', e.target.checked ? null : orbit() + 1.5));
   if ($('iradius')) $('iradius').onchange = e => edit(() => setPiece(q, 'radius', Math.max(0, +e.target.value || 0)));
   $('ipath').onchange = e => edit(() => setPiece(q, 'path', e.target.value === '__default' ? undefined : e.target.value));
@@ -653,6 +692,22 @@ function renderInspector() {
   bindSize([q]);
   ['solid', 'phased', 'flicker', 'interval'].forEach((key, n) => { $('ph' + n).onchange = e => edit(() => { q.phase = q.phase || {}; if (e.target.value === '') delete q.phase[key]; else q.phase[key] = Math.max(0, +e.target.value); cleanPhase(q); }); });
   bindTools();
+}
+/**
+ * One piece value as a slider and a number box. Dragging the slider previews live and letting go commits one undo step.
+ * With a default (def), a blank box or the default value clears the override; without one, a blank box is 0.
+ */
+function sliderRow(id, label, value, box, min, max, step, placeholder, title) {
+  return `<div class="row"><label>${label}</label><input id="${id}S" type="range" min="${min}" max="${max}" step="${step}" value="${value}" style="flex:1 1 60px;min-width:0" title="${esc(title || '')}"><input id="${id}" type="number" step="any" data-scrub="${step}" style="width:52px" value="${box ?? ''}"${placeholder !== undefined ? ` placeholder="${placeholder}"` : ''} title="${esc(title || '')}"></div>`;
+}
+function bindSlider(id, q, key, def, clamp) {
+  const toValue = v => def !== undefined && (v === undefined || v === def) ? undefined : v;
+  const commit = v => edit(() => setPiece(q, key, toValue(v)));
+  let start, started = false;
+  $(id + 'S').oninput = e => { if (!started) { started = true; start = q[key]; } q[key] = +e.target.value; $(id).value = e.target.value; renderPolar(); renderStrip(); renderEstimate(); };
+  $(id + 'S').onchange = e => { if (started) { if (start === undefined) delete q[key]; else q[key] = start; } started = false; commit(+e.target.value); };
+  $(id).oninput = e => { if (e.target.value !== '') $(id + 'S').value = e.target.value; };
+  $(id).onchange = e => commit(e.target.value === '' ? (def !== undefined ? undefined : 0) : clamp(+e.target.value));
 }
 /** Size row for one or more pieces: slider (live preview, one undo step per drag) and a number box (blank = 1). */
 function sizeRow(list) {
