@@ -93,6 +93,8 @@ table.ent input[type=number]{width:58px}
 .nopool{color:var(--amber);font-size:12px}
 .chips.ap{margin-top:4px}.chips.ap .lab{color:var(--faint);font-size:11px;margin-right:2px}
 .chip.ap{border-style:dashed}
+.chip.sp{border-color:#ff8cd9}
+.chip.sp::before{content:"✦";color:#ff8cd9;margin-right:2px}
 .crow>.btns{grid-column:3;grid-row:1}
 svg text{fill:var(--faint);font-size:8px;font-family:system-ui,sans-serif}
 #polar text{font-size:5.5px}
@@ -911,7 +913,8 @@ function problems() {
     for (const e of b.entries || []) if (!data.patterns.some(p => p.id === e.pattern)) out.push(['err', `Bundle ${b.name} uses missing pattern "${e.pattern}"`, () => go('bundles', i)]);
     if (b.count && b.count.min > b.count.max) out.push(['warn', `Bundle ${b.name}: count min is above max`, () => go('bundles', i)]);
     if (b.gap && b.gap.min > b.gap.max) out.push(['warn', `Bundle ${b.name}: gap min is above max`, () => go('bundles', i)]);
-    if (b.kind === 'enemies' ? !hasEnemies(b) : hasEnemies(b)) out.push(['warn', b.kind === 'enemies' ? `Enemies bundle ${b.name} has no enemies` : `Rocks bundle ${b.name} has enemies; set its kind to Enemies`, () => go('bundles', i)]);
+    if (b.kind === 'spoils') { const bare = (b.entries || []).map(e => data.patterns.find(p => p.id === e.pattern)).find(p => p && !p.pieces.some(q => groupOf(q.kind) === 'Pickup')); if (bare) out.push(['warn', `Spoils bundle ${b.name}: pattern ${bare.name} has no pickup`, () => go('bundles', i)]); }
+    else if (b.kind === 'enemies' ? !hasEnemies(b) : hasEnemies(b)) out.push(['warn', b.kind === 'enemies' ? `Enemies bundle ${b.name} has no enemies` : `Rocks bundle ${b.name} has enemies; set its kind to Enemies`, () => go('bundles', i)]);
   });
   const cons = new Set();
   data.pools.forEach((l, i) => {
@@ -924,7 +927,9 @@ function problems() {
     const nm = l.constellation || 'fallback';
     for (const [key, what] of [['bundles', 'bundle'], ['approach', 'approach bundle']]) {
       for (const e of l[key] || []) if ((e.from ?? 0) > (e.until ?? 1)) out.push(['err', `Pool ${nm}: ${what} "${e.bundle}" has From above Until`, () => go('pools', i)]);
-      for (const [a, b] of rangeGaps(l[key])) out.push(['warn', `Pool ${nm}: no ${what} can roll at phase progress ${+a.toFixed(2)}–${+b.toFixed(2)} (the game ignores ranges there)`, () => go('pools', i)]);
+      const isSp = e => (data.bundles.find(b => b.id === e.bundle) || {}).kind === 'spoils', list = l[key] || [];
+      for (const [grp, part] of [[what, list.filter(e => !isSp(e))], ['spoils bundle', list.filter(isSp)]])
+        for (const [a, b] of rangeGaps(part)) out.push(['warn', `Pool ${nm}: no ${grp} can roll at phase progress ${+a.toFixed(2)}–${+b.toFixed(2)} (the game ignores ranges there)`, () => go('pools', i)]);
     }
   });
   if (!data.pools.some(l => l.constellation === '')) out.push(['warn', 'No fallback pool (empty constellation)', () => go('pools', 0)]);
@@ -947,13 +952,13 @@ function renderChecks() {
 // ---------- bundles ----------
 function renderBundles() {
   const host = $('blist'); host.replaceChildren();
-  data.bundles.forEach((b, i) => { const d = document.createElement('div'); d.className = 'li' + (i === bi ? ' active' : ''); const n = data.pools.filter(l => inPool(l, b.id)).length; d.innerHTML = `<span class="nm" title="${esc(b.id)}">${esc(b.name)}</span><span class="ct">${b.kind === 'enemies' ? 'enemies · ' : ''}${(b.entries || []).length} · ${n ? n + ' pool' + (n > 1 ? 's' : '') : 'unused'}</span>`; d.onclick = () => { bi = i; renderAll(); }; host.append(d); });
+  data.bundles.forEach((b, i) => { const d = document.createElement('div'); d.className = 'li' + (i === bi ? ' active' : ''); const n = data.pools.filter(l => inPool(l, b.id)).length; d.innerHTML = `<span class="nm" title="${esc(b.id)}">${esc(b.name)}</span><span class="ct">${b.kind === 'enemies' ? 'enemies · ' : b.kind === 'spoils' ? 'spoils · ' : ''}${(b.entries || []).length} · ${n ? n + ' pool' + (n > 1 ? 's' : '') : 'unused'}</span>`; d.onclick = () => { bi = i; renderAll(); }; host.append(d); });
   const b = data.bundles[bi], f = $('bform');
   if (!b) { f.innerHTML = '<p class="muted">No bundles yet. Press New.</p>'; return; }
   const sorted = [...data.patterns].sort((x, y) => x.name.localeCompare(y.name));
   f.innerHTML = `<div class="card"><h2>Bundle</h2>
     <div class="row"><label>Name</label><input id="bname" type="text" value="${esc(b.name)}" style="width:240px"><label style="min-width:0">Id</label><input id="bid" type="text" value="${esc(b.id)}" pattern="^[a-z0-9]+(-[a-z0-9]+)*$" title="renaming updates the pools that use it"></div>
-    <div class="row"><label>Kind</label><select id="bkind"><option value="rocks">Rocks</option><option value="enemies"${b.kind === 'enemies' ? ' selected' : ''}>Enemies</option></select><span class="hint">rocks follow the run's pace; enemies play on their own. Pools alternate the two.</span></div>
+    <div class="row"><label>Kind</label><select id="bkind"><option value="rocks">Rocks</option><option value="enemies"${b.kind === 'enemies' ? ' selected' : ''}>Enemies</option><option value="spoils"${b.kind === 'spoils' ? ' selected' : ''}>Spoils</option></select><span class="hint">rocks follow the run's pace; enemies play on their own; pools alternate the two. Spoils never play as a wave: one of their patterns (each with a pickup) fills the rest after every bundle.</span></div>
     <div class="row"><label>Patterns per run</label><input id="bcmin" type="number" min="1" step="1" value="${b.count.min}"> to <input id="bcmax" type="number" min="1" step="1" value="${b.count.max}"></div>
     <div class="row"><label>Gap (s)</label><input id="bgmin" type="number" min="0" step="any" value="${b.gap.min}"> to <input id="bgmax" type="number" min="0" step="any" value="${b.gap.max}"></div>
     <div class="row"><label>Clear points</label><input id="bclear" type="number" min="0" step="any" value="${b.clearPoints ?? 0}"><label style="min-width:0">Perfect bonus</label><input id="bperf" type="number" min="0" step="any" value="${b.perfectBonus ?? 0}"></div>
@@ -970,7 +975,7 @@ function renderBundles() {
     </table><div class="btns"><button id="badd">Add pattern</button></div></div>`;
   (b.entries || []).forEach((e, k) => f.querySelector(`[data-th="${k}"]`).append(thumb(data.patterns.find(p => p.id === e.pattern), 34)));
   $('bname').onchange = e => edit(() => { b.name = e.target.value.trim() || b.name; });
-  $('bkind').onchange = e => edit(() => { if (e.target.value === 'enemies') b.kind = 'enemies'; else delete b.kind; });
+  $('bkind').onchange = e => edit(() => { if (e.target.value === 'enemies' || e.target.value === 'spoils') b.kind = e.target.value; else delete b.kind; });
   $('bid').onchange = e => { const v = e.target.value.trim(); if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(v) || data.bundles.some(x => x !== b && x.id === v)) { e.target.value = b.id; return; } edit(() => { for (const l of data.pools) for (const en of [...(l.bundles || []), ...(l.approach || [])]) if (en.bundle === b.id) en.bundle = v; b.id = v; }); };
   const intIn = (id, set) => $(id).onchange = e => edit(() => set(Math.max(1, Math.round(+e.target.value || 1))));
   const numIn = (id, set) => $(id).onchange = e => edit(() => set(Math.max(0, +e.target.value || 0)));
@@ -1088,7 +1093,7 @@ function renderPhases() {
       <span class="hint">Apply to phase</span>${bundleSelect(`data-apply="${pIx}"`, 'Add a bundle to every pool…')}</h2>
     ${ph.constellations.map(c => { const l = poolOf(c.alias); return `<div class="crow">
       <div class="cn">${esc(c.name)}<span class="ca">${esc(c.alias)}</span></div>
-      <div class="chips">${l ? (l.bundles && l.bundles.length ? '' : '<span class="nopool">Empty pool: add a bundle</span>') + (l.bundles || []).map((e, k) => { const b = data.bundles.find(x => x.id === e.bundle); return `<span class="chip">${esc(b ? b.name : e.bundle + ' (missing)')}<span class="w">×${e.weight}${rangeText(e)}</span><button data-rm="${esc(c.alias)}|${k}" title="Remove from this pool">✕</button></span>`; }).join('') + bundleSelect(`data-add="${esc(c.alias)}"`, '+ bundle')
+      <div class="chips">${l ? (l.bundles && l.bundles.length ? '' : '<span class="nopool">Empty pool: add a bundle</span>') + (l.bundles || []).map((e, k) => { const b = data.bundles.find(x => x.id === e.bundle); return `<span class="chip${b && b.kind === 'spoils' ? ' sp' : ''}"${b && b.kind === 'spoils' ? ' title="Spoils: plays in the rest after a bundle"' : ''}>${esc(b ? b.name : e.bundle + ' (missing)')}<span class="w">×${e.weight}${rangeText(e)}</span><button data-rm="${esc(c.alias)}|${k}" title="Remove from this pool">✕</button></span>`; }).join('') + bundleSelect(`data-add="${esc(c.alias)}"`, '+ bundle')
         : `<span class="nopool">No pool: uses the fallback${fb ? ` (${(fb.bundles || []).length} bundles)` : ''}</span>`}</div>
       ${l ? approachChips(c.alias, l, fb) : ''}
       <div class="btns">${l ? `<button data-edit="${esc(c.alias)}">Edit pool</button>` : `<button data-create="${esc(c.alias)}">Create pool</button>`}<button data-map="${esc(c.alias)}" title="Show this constellation in the Constellation Planner">Open in map</button></div>
