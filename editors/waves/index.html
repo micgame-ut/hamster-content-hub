@@ -983,7 +983,6 @@ function renderBundles() {
   numIn('bgmin', v => b.gap.min = v); numIn('bgmax', v => b.gap.max = v);
   numIn('bclear', v => b.clearPoints = v); numIn('bperf', v => b.perfectBonus = v);
   f.querySelectorAll('[data-e]').forEach(inp => inp.onchange = () => edit(() => { const en = b.entries[+inp.dataset.e], k = inp.dataset.f; en[k] = k === 'pattern' ? inp.value : k === 'rotate' ? inp.checked : k === 'mirror' ? Math.min(1, Math.max(0, +inp.value || 0)) : Math.max(0, +inp.value || 0); }));
-  f.querySelectorAll('[data-rf]').forEach(s => s.onchange = () => edit(() => setRange(l[at(s)][ix(s)], s.dataset.rf, +s.value)));
   f.querySelectorAll('[data-del]').forEach(x => x.onclick = () => edit(() => b.entries.splice(+x.dataset.del, 1)));
   f.querySelectorAll('[data-open]').forEach(x => x.onclick = () => { const i = data.patterns.findIndex(p => p.id === b.entries[+x.dataset.open].pattern); if (i >= 0) go('patterns', i); });
   $('badd').onclick = () => { if (!data.patterns.length) return; edit(() => { b.entries = b.entries || []; b.entries.push({ pattern: (data.patterns[pi] || data.patterns[0]).id, weight: 1, rotate: true, rotationStep: 45, mirror: 0 }); }); };
@@ -1009,6 +1008,7 @@ function renderPools() {
   const at = el => el.dataset.list, ix = el => +el.dataset.k;
   f.querySelectorAll('[data-e]').forEach(s => s.onchange = () => edit(() => { l[at(s)][ix(s)].bundle = s.value; }));
   f.querySelectorAll('[data-w]').forEach(s => s.onchange = () => edit(() => { l[at(s)][ix(s)].weight = Math.max(0, +s.value || 0); }));
+  f.querySelectorAll('[data-rf]').forEach(s => s.onchange = () => edit(() => setRange(l[at(s)][ix(s)], s.dataset.rf, +s.value)));
   f.querySelectorAll('[data-del]').forEach(x => x.onclick = () => edit(() => { l[at(x)].splice(ix(x), 1); tidyApproach(l); }));
   f.querySelectorAll('[data-ladd]').forEach(x => x.onclick = () => { if (!data.bundles.length) return; const k = x.dataset.ladd; edit(() => { l[k] = l[k] || []; l[k].push({ bundle: data.bundles[0].id, weight: 1 }); }); });
 }
