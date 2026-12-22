@@ -920,6 +920,13 @@ function problems() {
     for (const e of l.bundles || []) if (!data.bundles.some(b => b.id === e.bundle)) out.push(['err', `Pool ${l.constellation || 'fallback'} uses missing bundle "${e.bundle}"`, () => go('pools', i)]);
     for (const e of l.approach || []) { const b = data.bundles.find(x => x.id === e.bundle); if (!b) out.push(['err', `Pool ${l.constellation || 'fallback'} uses missing approach bundle "${e.bundle}"`, () => go('pools', i)]); else if (hasEnemies(b)) out.push(['warn', `Approach bundle ${b.name} (pool ${l.constellation || 'fallback'}) has enemies; the gun is locked while it plays`, () => go('pools', i)]); }
   });
+  data.pools.forEach((l, i) => {
+    const nm = l.constellation || 'fallback';
+    for (const [key, what] of [['bundles', 'bundle'], ['approach', 'approach bundle']]) {
+      for (const e of l[key] || []) if ((e.from ?? 0) > (e.until ?? 1)) out.push(['err', `Pool ${nm}: ${what} "${e.bundle}" has From above Until`, () => go('pools', i)]);
+      for (const [a, b] of rangeGaps(l[key])) out.push(['warn', `Pool ${nm}: no ${what} can roll at phase progress ${+a.toFixed(2)}–${+b.toFixed(2)} (the game ignores ranges there)`, () => go('pools', i)]);
+    }
+  });
   if (!data.pools.some(l => l.constellation === '')) out.push(['warn', 'No fallback pool (empty constellation)', () => go('pools', 0)]);
   if (plan.length) {
     const known = new Set(planCons().map(c => c.alias.toLowerCase()));
@@ -971,6 +978,7 @@ function renderBundles() {
   numIn('bgmin', v => b.gap.min = v); numIn('bgmax', v => b.gap.max = v);
   numIn('bclear', v => b.clearPoints = v); numIn('bperf', v => b.perfectBonus = v);
   f.querySelectorAll('[data-e]').forEach(inp => inp.onchange = () => edit(() => { const en = b.entries[+inp.dataset.e], k = inp.dataset.f; en[k] = k === 'pattern' ? inp.value : k === 'rotate' ? inp.checked : k === 'mirror' ? Math.min(1, Math.max(0, +inp.value || 0)) : Math.max(0, +inp.value || 0); }));
+  f.querySelectorAll('[data-rf]').forEach(s => s.onchange = () => edit(() => setRange(l[at(s)][ix(s)], s.dataset.rf, +s.value)));
   f.querySelectorAll('[data-del]').forEach(x => x.onclick = () => edit(() => b.entries.splice(+x.dataset.del, 1)));
   f.querySelectorAll('[data-open]').forEach(x => x.onclick = () => { const i = data.patterns.findIndex(p => p.id === b.entries[+x.dataset.open].pattern); if (i >= 0) go('patterns', i); });
   $('badd').onclick = () => { if (!data.patterns.length) return; edit(() => { b.entries = b.entries || []; b.entries.push({ pattern: (data.patterns[pi] || data.patterns[0]).id, weight: 1, rotate: true, rotationStep: 45, mirror: 0 }); }); };
@@ -1002,8 +1010,29 @@ function renderPools() {
 /** One of a pool's bundle lists (bundles or approach) as an editable table. */
 function entryCard(l, key, title, addLabel, hint) {
   const rows = (l[key] || []).map((e, k) => `<tr><td><select data-e data-list="${key}" data-k="${k}">${data.bundles.map(b => `<option value="${esc(b.id)}"${b.id === e.bundle ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}${data.bundles.some(b => b.id === e.bundle) ? '' : `<option selected value="${esc(e.bundle)}">? ${esc(e.bundle)}</option>`}</select></td>
-      <td><input data-w data-list="${key}" data-k="${k}" type="number" min="0" step="any" value="${e.weight}"></td><td><button data-del data-list="${key}" data-k="${k}" class="danger">✕</button></td></tr>`).join('');
-  return `<div class="card"><h2>${esc(title)}</h2>${hint ? `<p class="hint">${esc(hint)}</p>` : ''}<table class="ent"><tr><th>Bundle</th><th>Weight</th><th></th></tr>${rows}</table><div class="btns"><button data-ladd="${key}">${esc(addLabel)}</button></div></div>`;
+      <td><input data-w data-list="${key}" data-k="${k}" type="number" min="0" step="any" value="${e.weight}"></td>
+      <td><input data-rf="from" data-list="${key}" data-k="${k}" type="number" min="0" max="1" step="0.05" value="${rangeOf(e)[0]}"></td><td><input data-rf="until" data-list="${key}" data-k="${k}" type="number" min="0" max="1" step="0.05" value="${rangeOf(e)[1]}"></td><td><button data-del data-list="${key}" data-k="${k}" class="danger">✕</button></td></tr>`).join('');
+  return `<div class="card"><h2>${esc(title)}</h2>${hint ? `<p class="hint">${esc(hint)}</p>` : ''}<table class="ent"><tr><th>Bundle</th><th>Weight</th><th title="Phase progress (0 = phase start, 1 = boss) from which it can roll">From</th><th title="Phase progress up to which it can roll">Until</th><th></th></tr>${rows}</table><div class="btns"><button data-ladd="${key}">${esc(addLabel)}</button></div></div>`;
+}
+/** An entry's phase-progress range [from, until]: default 0–1; both 0 (as the game reads it) is the whole phase too. */
+function rangeOf(e) { const a = e.from ?? 0, b = e.until ?? 1; return a <= 0 && b <= 0 ? [0, 1] : [a, b]; }
+/** " · 0.3–1" for a chip when the range isn't the whole phase, else "". */
+function rangeText(e) { const [a, b] = rangeOf(e); return a <= 0 && b >= 1 ? '' : ` · ${+a.toFixed(2)}–${+b.toFixed(2)}`; }
+/** Sets one end of an entry's range (inside an edit), clamped to 0–1, pushing the other end so from ≤ until; drops keys left at 0–1. */
+function setRange(e, end, v) {
+  let [a, b] = rangeOf(e); v = Math.min(1, Math.max(0, isFinite(v) ? v : end === 'from' ? 0 : 1));
+  if (end === 'from') { a = v; if (b < a) b = a; } else { b = v; if (a > b) a = b; }
+  if (a > 0) e.from = a; else delete e.from;
+  if (b < 1) e.until = b; else delete e.until;
+}
+/** Stretches of phase progress (0–1) that no usable entry of the list covers: [[a, b], ...]. */
+function rangeGaps(list) {
+  const iv = (list || []).filter(e => e.weight > 0 && data.bundles.some(b => b.id === e.bundle)).map(rangeOf).sort((x, y) => x[0] - y[0]);
+  const gaps = []; let reach = 0, started = false;
+  for (const [a, b] of iv) { if (!started ? a > 0 : a > reach + 1e-6) gaps.push([started ? reach : 0, a]); reach = started ? Math.max(reach, b) : b; started = true; }
+  if (!started) return [];
+  if (reach < 1 - 1e-6) gaps.push([reach, 1]);
+  return gaps;
 }
 /** True when a pool lists the bundle in either list. */
 function inPool(l, id) { return (l.bundles || []).some(e => e.bundle === id) || (l.approach || []).some(e => e.bundle === id); }
@@ -1048,7 +1077,7 @@ function openPool(alias) {
 function approachChips(alias, l, fb) {
   const list = l.approach || [];
   const none = list.length ? '' : `<span class="${fb && (fb.approach || []).length ? 'hint' : 'nopool'}">${fb && (fb.approach || []).length ? `uses the fallback's (${fb.approach.length})` : 'none: the approach spawns nothing'}</span>`;
-  return `<div class="chips ap" style="grid-column:2"><span class="lab">Approach</span>${none}${list.map((e, k) => { const b = data.bundles.find(x => x.id === e.bundle); const bad = b && hasEnemies(b); return `<span class="chip ap"${bad ? ' style="border-color:var(--amber)" title="Has enemies; the gun is locked while it plays"' : ''}>${esc(b ? b.name : e.bundle + ' (missing)')}<span class="w">×${e.weight}</span><button data-arm="${esc(alias)}|${k}" title="Remove from the approach list">✕</button></span>`; }).join('')}${bundleSelect(`data-aadd="${esc(alias)}"`, '+ approach')}</div>`;
+  return `<div class="chips ap" style="grid-column:2"><span class="lab">Approach</span>${none}${list.map((e, k) => { const b = data.bundles.find(x => x.id === e.bundle); const bad = b && hasEnemies(b); return `<span class="chip ap"${bad ? ' style="border-color:var(--amber)" title="Has enemies; the gun is locked while it plays"' : ''}>${esc(b ? b.name : e.bundle + ' (missing)')}<span class="w">×${e.weight}${rangeText(e)}</span><button data-arm="${esc(alias)}|${k}" title="Remove from the approach list">✕</button></span>`; }).join('')}${bundleSelect(`data-aadd="${esc(alias)}"`, '+ approach')}</div>`;
 }
 /** Phases tab: every phase of the route plan, its constellations and their pools, with Apply to phase. */
 function renderPhases() {
@@ -1059,7 +1088,7 @@ function renderPhases() {
       <span class="hint">Apply to phase</span>${bundleSelect(`data-apply="${pIx}"`, 'Add a bundle to every pool…')}</h2>
     ${ph.constellations.map(c => { const l = poolOf(c.alias); return `<div class="crow">
       <div class="cn">${esc(c.name)}<span class="ca">${esc(c.alias)}</span></div>
-      <div class="chips">${l ? (l.bundles && l.bundles.length ? '' : '<span class="nopool">Empty pool: add a bundle</span>') + (l.bundles || []).map((e, k) => { const b = data.bundles.find(x => x.id === e.bundle); return `<span class="chip">${esc(b ? b.name : e.bundle + ' (missing)')}<span class="w">×${e.weight}</span><button data-rm="${esc(c.alias)}|${k}" title="Remove from this pool">✕</button></span>`; }).join('') + bundleSelect(`data-add="${esc(c.alias)}"`, '+ bundle')
+      <div class="chips">${l ? (l.bundles && l.bundles.length ? '' : '<span class="nopool">Empty pool: add a bundle</span>') + (l.bundles || []).map((e, k) => { const b = data.bundles.find(x => x.id === e.bundle); return `<span class="chip">${esc(b ? b.name : e.bundle + ' (missing)')}<span class="w">×${e.weight}${rangeText(e)}</span><button data-rm="${esc(c.alias)}|${k}" title="Remove from this pool">✕</button></span>`; }).join('') + bundleSelect(`data-add="${esc(c.alias)}"`, '+ bundle')
         : `<span class="nopool">No pool: uses the fallback${fb ? ` (${(fb.bundles || []).length} bundles)` : ''}</span>`}</div>
       ${l ? approachChips(c.alias, l, fb) : ''}
       <div class="btns">${l ? `<button data-edit="${esc(c.alias)}">Edit pool</button>` : `<button data-create="${esc(c.alias)}">Create pool</button>`}<button data-map="${esc(c.alias)}" title="Show this constellation in the Constellation Planner">Open in map</button></div>
