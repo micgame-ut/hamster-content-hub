@@ -289,10 +289,10 @@ window.addEventListener('message', ev => {
 const V = { ok:false };
 const tv = (x, y, z) => new THREE.Vector3(x, y, -z);
 function initView(){
-  if (!window.THREE){ $('noGl').style.display = 'grid'; return; }
+  if (!window.THREE){ init2D(); return; }
   const host = $('view');
   let renderer;
-  try { renderer = new THREE.WebGLRenderer({ antialias:true }); } catch(e){ $('noGl').style.display = 'grid'; return; }
+  try { renderer = new THREE.WebGLRenderer({ antialias:true }); } catch(e){ init2D(); return; }
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
   host.insertBefore(renderer.domElement, host.firstChild);
   const scene = new THREE.Scene(); scene.background = new THREE.Color(0x0c0a14); scene.fog = new THREE.Fog(0x0c0a14, 30, 75);
@@ -666,7 +666,7 @@ function drawDyn(){
 }
 function draw(){
   $('states').innerHTML = SIM.enemies.map(en => `<span class="st">${esc(entryOf(sel).label)} ${en.i + 1}: <b>${en.alive ? esc(en.state) : 'gone'}</b></span>`).join('') + `<span class="st">t <b>${SIM.t.toFixed(1)} s</b></span>`;
-  if (!V.ok) return;
+  if (!V.ok){ draw2D(); return; }
   const sp = shipPoint(); V.ship.position.copy(tv(sp.x, sp.y, 0));
   V.ship.lookAt(tv(0, 0, 30)); // nose down the tube
   for (const en of SIM.enemies){
@@ -700,6 +700,87 @@ function bars(){
 }
 for (const id of ['orbit', 'weave', 'speed', 'mode']) $(id).addEventListener('input', bars);
 for (const id of ['count', 'at', 'depth']) $(id).addEventListener('input', () => { bars(); restart(); });
+
+/* ---------- 2D fallback (no WebGL) ---------- */
+// Left: the game camera's view down the tube (perspective by hand). Right: the ring unrolled, angle from the
+// ship (up/down) against depth (left to right), where the aggro zones are the rectangles they are in the game.
+const F2 = { cv:null, ctx:null };
+function init2D(){
+  const cv = document.createElement('canvas'); cv.id = 'flat'; cv.style.cssText = 'display:block;width:100%;height:100%';
+  $('view').insertBefore(cv, $('view').firstChild);
+  F2.cv = cv; F2.ctx = cv.getContext('2d');
+  $('camGame').style.display = $('camOrbit').style.display = $('legend').style.display = 'none';
+  const note = document.createElement('div'); note.textContent = 'No WebGL: 2D view (front · unrolled ring)';
+  note.style.cssText = 'position:absolute;left:10px;bottom:8px;font-size:11px;color:#5f5874'; $('view').append(note);
+  const fit = () => { const r = window.devicePixelRatio || 1; cv.width = cv.clientWidth * r; cv.height = cv.clientHeight * r; };
+  new ResizeObserver(fit).observe(cv); fit();
+}
+const hex = n => '#' + n.toString(16).padStart(6, '0');
+function draw2D(){
+  const cv = F2.cv, g = F2.ctx; if (!cv) return;
+  const W = cv.width, H = cv.height, dpr = window.devicePixelRatio || 1;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#0c0a14'; g.fillRect(0, 0, W, H);
+  const split = Math.round(W * 0.45), kind = entryOf(sel).sim, R0 = R(), cb = CAT.cameraBehind, far = Math.max(+$('depth').value, CAT.spawnDistance) + 4;
+  const e = entryOf(sel), col = e.color, sp = shipPoint();
+  g.lineWidth = 1.5 * dpr; g.font = (11 * dpr) + 'px system-ui';
+
+  // ---- front (game camera) ----
+  const cx = split / 2, cy = H / 2, f = (Math.min(split, H) / 2) / Math.tan(30 * D2R);
+  const proj = p => { const d = p.z + cb; return d < 0.3 ? null : [cx + f * p.x / d, cy - f * p.y / d, f / d]; };
+  g.save(); g.beginPath(); g.rect(0, 0, split, H); g.clip();
+  for (let z = 10; z <= far; z += 10){ const q = proj(v3(R0, 0, z)); g.strokeStyle = '#2c2840'; g.beginPath(); g.arc(cx, cy, q[0] - cx, 0, 7); g.stroke(); }
+  const shipR = proj(v3(R0, 0, 0)); g.strokeStyle = '#f5c542'; g.beginPath(); g.arc(cx, cy, shipR[0] - cx, 0, 7); g.stroke();
+  if (kind && kind !== 'spawner'){ const q = proj(v3(R0, 0, P('move._lockDistance'))); g.strokeStyle = '#4fd6d055'; g.beginPath(); g.arc(cx, cy, q[0] - cx, 0, 7); g.stroke(); }
+  const arcAt = (deg, w, z, color) => { const q = proj(v3(R0, 0, z)); if (!q) return; const rr = q[0] - cx; g.strokeStyle = color; g.beginPath(); if (w >= 360) g.arc(cx, cy, rr, 0, 7); else g.arc(cx, cy, rr, -(deg + w / 2) * D2R, -(deg - w / 2) * D2R); g.stroke(); };
+  for (const en of SIM.enemies){
+    if (!en.alive) continue;
+    if (en.arcOn) { g.lineWidth = 4 * dpr; arcAt(en.returnDeg, en.arcHalf * 2, 0, '#ff3030'); g.lineWidth = 1.5 * dpr; }
+    const q = proj(en.pos); if (!q) continue;
+    const target = (en.state === 'Locked' || en.state === 'Committed') ? (en.lock || en.aim) : (en.state === 'Dive' || en.state === 'Chasing') ? en.aim : null;
+    if (target){ const t = proj(target); if (t){ g.strokeStyle = '#ff5d5d'; g.beginPath(); g.moveTo(q[0], q[1]); g.lineTo(t[0], t[1]); g.stroke(); } }
+    g.fillStyle = col; g.beginPath(); g.arc(q[0], q[1], Math.max(2 * dpr, e.bodySize * 0.5 * q[2]), 0, 7); g.fill();
+  }
+  const sq = proj(sp); g.fillStyle = '#f5c542'; g.beginPath(); g.moveTo(sq[0], sq[1] - 9 * dpr); g.lineTo(sq[0] - 7 * dpr, sq[1] + 6 * dpr); g.lineTo(sq[0] + 7 * dpr, sq[1] + 6 * dpr); g.fill();
+  for (const mk of SIM.marks){ const a = 1 - (SIM.t - mk.t) / MARK_SECONDS; const q = proj(mk.p); if (!q || a <= 0) continue; g.strokeStyle = (mk.hit ? '#ff3030' : '#7ee07e') + Math.round(a * 255).toString(16).padStart(2, '0'); g.beginPath(); g.arc(q[0], q[1], 10 * dpr, 0, 7); g.stroke(); }
+  g.fillStyle = '#5f5874'; g.fillText('front (game camera)', 8 * dpr, 16 * dpr);
+  g.restore();
+
+  // ---- unrolled ring: x = depth, y = degrees from the ship ----
+  const x0 = split + 40 * dpr, x1 = W - 12 * dpr, y0 = 24 * dpr, y1 = H - 24 * dpr, zMin = -cb - 7;
+  const X = z => x0 + (z - zMin) / (far - zMin) * (x1 - x0), Y = d => (y0 + y1) / 2 - d / 180 * (y1 - y0) / 2;
+  const rel = deg => deltaAngle(SIM.ship.deg, deg);
+  g.strokeStyle = '#2c2840'; g.strokeRect(x0, y0, x1 - x0, y1 - y0);
+  g.fillStyle = '#5f5874';
+  for (const d of [-180, -90, 0, 90, 180]){ g.fillText((d > 0 ? '+' : '') + d + '°', split + 4 * dpr, Y(d) + 4 * dpr); g.strokeStyle = d ? '#1f1b2e' : '#3a3150'; g.beginPath(); g.moveTo(x0, Y(d)); g.lineTo(x1, Y(d)); g.stroke(); }
+  for (let z = 0; z <= far; z += 10){ g.fillText(String(z), X(z) - 6 * dpr, y1 + 14 * dpr); }
+  g.fillText('cam', X(-cb) - 9 * dpr, y1 + 14 * dpr);
+  g.strokeStyle = '#3a3150'; g.beginPath(); g.moveTo(X(-cb), y0); g.lineTo(X(-cb), y1); g.stroke();
+  g.strokeStyle = '#f5c542'; g.beginPath(); g.moveTo(X(0), y0); g.lineTo(X(0), y1); g.stroke();
+  if (kind && kind !== 'spawner'){ g.strokeStyle = '#4fd6d055'; g.beginPath(); g.moveTo(X(P('move._lockDistance')), y0); g.lineTo(X(P('move._lockDistance')), y1); g.stroke(); }
+  const rectZone = (deg, w, zA, zB) => {
+    g.strokeStyle = '#ff9a3c'; g.fillStyle = '#ff9a3c18';
+    const xa = X(Math.min(zA, zB)), xb = X(Math.max(zA, zB));
+    if (w >= 360){ g.fillRect(xa, y0, xb - xa, y1 - y0); g.strokeRect(xa, y0, xb - xa, y1 - y0); return; }
+    const c = rel(deg), lo = c - w / 2, hi = c + w / 2;
+    const band = (a, b) => { const ya = Y(Math.min(180, b)), yb = Y(Math.max(-180, a)); g.fillRect(xa, ya, xb - xa, yb - ya); g.strokeRect(xa, ya, xb - xa, yb - ya); };
+    band(lo, hi); if (hi > 180) band(lo - 360, hi - 360); if (lo < -180) band(lo + 360, hi + 360);
+  };
+  for (const en of SIM.enemies){
+    if (!en.alive) continue;
+    if (kind === 'chaser' && en.state === 'Home') rectZone(Math.atan2(en.home.y, en.home.x) * R2D, P('move._aggroWidth'), en.home.z - P('move._chaseRange'), en.home.z + P('move._chaseRange'));
+    if ((kind === 'wolf' && en.state === 'Arrive') || (kind === 'spawner' && en.state === 'Approach')) rectZone(en.slotDeg, P('move._aggroWidth'), 0, P('move._holdDistance'));
+    if (en.arcOn){ g.strokeStyle = '#ff3030'; g.lineWidth = 4 * dpr; g.beginPath(); g.moveTo(X(0), Y(rel(en.returnDeg) - en.arcHalf)); g.lineTo(X(0), Y(rel(en.returnDeg) + en.arcHalf)); g.stroke(); g.lineWidth = 1.5 * dpr; }
+    const ex = X(Math.max(zMin, en.pos.z)), ey = Y(rel(Math.atan2(en.pos.y, en.pos.x) * R2D));
+    const target = (en.state === 'Locked' || en.state === 'Committed') ? (en.lock || en.aim) : (en.state === 'Dive' || en.state === 'Chasing') ? en.aim : null;
+    if (target){ g.strokeStyle = '#ff5d5d'; g.beginPath(); g.moveTo(ex, ey); g.lineTo(X(target.z), Y(rel(Math.atan2(target.y, target.x) * R2D))); g.stroke(); }
+    g.fillStyle = col; g.beginPath(); g.arc(ex, ey, 5 * dpr, 0, 7); g.fill();
+    g.fillStyle = '#9a93ad'; g.fillText(en.state, ex + 7 * dpr, ey - 6 * dpr);
+  }
+  g.fillStyle = '#f5c542'; g.beginPath(); g.arc(X(0), Y(0), 5 * dpr, 0, 7); g.fill();
+  for (const mk of SIM.marks){ const a = 1 - (SIM.t - mk.t) / MARK_SECONDS; if (a <= 0) continue; g.strokeStyle = (mk.hit ? '#ff3030' : '#7ee07e'); g.globalAlpha = a; g.beginPath(); g.arc(X(0), Y(rel(Math.atan2(mk.p.y, mk.p.x) * R2D)), 9 * dpr, 0, 7); g.stroke(); g.globalAlpha = 1; }
+  SIM.marks = SIM.marks.filter(mk => SIM.t - mk.t <= MARK_SECONDS);
+  g.fillStyle = '#5f5874'; g.fillText('unrolled ring: angle from ship × depth', x0, y0 - 8 * dpr);
+}
 
 /* ---------- start ---------- */
 let HUB_SHIP = null;
