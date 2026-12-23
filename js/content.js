@@ -4,6 +4,18 @@ import { hub } from './bus.js';
 import { gh, repoPath, GitHubError } from './github.js';
 
 const MANIFEST = 'hub.json';
+/** Binary files editors may add or replace (card art, enemy models): folder, extensions, size cap. */
+const ASSET_RULES = [
+  { prefix: '_art/items/', ext: /\.(png|jpg)$/, max: 1024 * 1024 },
+  { prefix: '_art/enemies/', ext: /\.glb$/, max: 5 * 1024 * 1024 }
+];
+
+/** Base64 of an ArrayBuffer (the git blobs API takes binary files this way). */
+function toBase64(bytes) {
+  const u = new Uint8Array(bytes); let s = '';
+  for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+  return btoa(s);
+}
 const FORMAT = 'hamster-content-hub';
 
 /** Repo path of a file under Content/. */
@@ -35,6 +47,27 @@ export const content = {
   types: new Map(),
   /** Binary files (models) already fetched for this branch, by Content/ path. */
   art: new Map(),
+  /** Binary files added or replaced since the last save, by Content/ path: ArrayBuffer. */
+  uploads: new Map(),
+
+  /** Why an editor may not write this binary file, or '' when it may. */
+  assetProblem(path, bytes) {
+    const rule = ASSET_RULES.find(r => typeof path === 'string' && path.startsWith(r.prefix) && !path.includes('..') && r.ext.test(path));
+    if (!rule) return `${path}: editors may only add .png/.jpg under _art/items/ or .glb under _art/enemies/`;
+    if (!(bytes instanceof ArrayBuffer) || bytes.byteLength === 0) return `${path}: empty file`;
+    if (bytes.byteLength > rule.max) return `${path}: ${(bytes.byteLength / 1048576).toFixed(1)} MB is over the ${rule.max / 1048576} MB limit`;
+    return '';
+  },
+
+  /** Adds or replaces a binary file under Content/ (saved with the next draft save). Returns a problem or ''. */
+  putAsset(path, bytes) {
+    const problem = this.assetProblem(path, bytes);
+    if (problem) return problem;
+    this.uploads.set(path, bytes);
+    this.art.set(path, Promise.resolve(bytes));
+    hub.emit('content:edited', { id: 'art', data: null });
+    return '';
+  },
 
   /** Loads the manifest and every type's data, schema and catalogs from a branch. */
   async load(branch) {
@@ -67,6 +100,7 @@ export const content = {
     this.manifest = manifest;
     this.types = types;
     this.art = new Map();
+    this.uploads = new Map();
     hub.emit('branch:changed', branch);
     for (const [id, t] of types) hub.emit('content:loaded', { id, data: t.data });
     return this;
@@ -90,6 +124,7 @@ export const content = {
       const text = serialize(t.data, t);
       if (text !== t.original) out.push({ id, path: full(t.entry.path), text, before: t.original });
     }
+    for (const [path, bytes] of this.uploads) out.push({ id: 'art', path: full(path), binary: true, base64: toBase64(bytes), size: bytes.byteLength, asset: path });
     return out;
   },
 
@@ -97,10 +132,12 @@ export const content = {
   markSaved(sha) {
     this.headSha = sha;
     for (const t of this.types.values()) t.original = serialize(t.data, t);
+    this.uploads.clear();
   },
 
   /** Bytes of a binary file under Content/ (e.g. _art/ship.glb), fetched once per branch. */
   async binary(path) {
+    if (this.uploads.has(path)) return this.uploads.get(path);
     if (!this.art.has(path)) this.art.set(path, gh.readBinary(full(path), this.headSha));
     return this.art.get(path);
   }

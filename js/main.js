@@ -67,6 +67,7 @@ function renderChanges() {
   const files = content.dirty();
   const lines = [];
   for (const f of files) {
+    if (f.binary) { lines.push(`Art: ${f.asset} (${Math.max(1, Math.round(f.size / 1024))} KB)`); continue; }
     const t = content.get(f.id);
     lines.push(...diff(JSON.parse(f.before), t.data, t.schema, t.entry.title));
   }

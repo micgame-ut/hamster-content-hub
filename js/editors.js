@@ -103,5 +103,17 @@ export function listenToEditors(onError, onOpen) {
       if (!loading) sendFocus(target, ev.data.focus || null);
     }
     else if (ev.data.type === `${editor}:changed` && ev.data.data) content.set(id, ev.data.data);
+    else if (ev.data.type === 'hub:asset-put') {
+      // An editor adds or replaces a binary file (card art, a model); the answer says whether the hub took it.
+      const problem = content.putAsset(ev.data.path, ev.data.bytes);
+      if (problem) onError(problem);
+      ev.source.postMessage({ type: `${editor}:asset-put`, path: ev.data.path, ok: !problem, problem }, '*');
+    }
+    else if (ev.data.type === 'hub:asset-get' && typeof ev.data.path === 'string' && ev.data.path.startsWith('_art/') && !ev.data.path.includes('..')) {
+      // An editor asks for a binary file under Content/_art/ (unsaved uploads first); null when it doesn't exist.
+      const source = ev.source;
+      content.binary(ev.data.path).then(bytes => source.postMessage({ type: `${editor}:asset`, path: ev.data.path, bytes }, '*'),
+        () => source.postMessage({ type: `${editor}:asset`, path: ev.data.path, bytes: null }, '*'));
+    }
   });
 }

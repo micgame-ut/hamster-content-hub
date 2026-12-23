@@ -52,13 +52,13 @@ export const drafts = {
       throw new GitHubError(409, 'This draft changed on GitHub since you loaded it (someone else saved, or a merge). Copy your edits, reload the draft, then redo them.');
 
     const parent = await gh.get(repoPath(`/git/commits/${content.headSha}`));
-    const blobs = await Promise.all(files.map(f => gh.post(repoPath('/git/blobs'), { content: f.text, encoding: 'utf-8' })));
+    const blobs = await Promise.all(files.map(f => gh.post(repoPath('/git/blobs'), f.binary ? { content: f.base64, encoding: 'base64' } : { content: f.text, encoding: 'utf-8' })));
     const tree = await gh.post(repoPath('/git/trees'), {
       base_tree: parent.tree.sha,
       tree: files.map((f, i) => ({ path: f.path, mode: '100644', type: 'blob', sha: blobs[i].sha }))
     });
     const commit = await gh.post(repoPath('/git/commits'), {
-      message: message || `content: update ${files.map(f => f.id).join(', ')}`,
+      message: message || `content: update ${[...new Set(files.map(f => f.id))].join(', ')}`,
       tree: tree.sha,
       parents: [content.headSha]
     });
