@@ -7,7 +7,7 @@ import { hub } from './bus.js';
 import { EDITORS_VERSION } from './version.js';
 
 /** Editor pages by the "editor" name in hub.json. */
-const PAGES = { forge: 'editors/forge/index.html', planner: 'editors/planner/index.html', waves: 'editors/waves/index.html' };
+const PAGES = { forge: 'editors/forge/index.html', planner: 'editors/planner/index.html', waves: 'editors/waves/index.html', enemies: 'editors/enemies/index.html' };
 
 /** Open editor frames for the loaded branch, by type id. */
 const frames = new Map();
