@@ -118,6 +118,7 @@ main>section:last-child{border-right:0}
 <div id="toast"></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/SkeletonUtils.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
 <script>
 // Content hub edition: the hub posts { type:'enemies:init', data, catalog, ship } after this page says it is ready.
@@ -346,10 +347,10 @@ function fitTo(obj, size){
   const c = new THREE.Box3().setFromObject(obj).getCenter(new THREE.Vector3());
   obj.position.sub(c);
 }
-let modelTemplate = null, modelFor = null;
+let modelTemplate = null, modelAnims = [], modelFor = null;
 /** Loads the selected enemy's uploaded model (asks the hub for it the first time), or falls back to a placeholder. */
 function loadModel(){
-  modelTemplate = null; modelFor = sel;
+  modelTemplate = null; modelAnims = []; modelFor = sel;
   const path = rowOf(sel)?.model;
   rebuildBodies();
   if (!path || !THREE.GLTFLoader) return;
@@ -357,12 +358,22 @@ function loadModel(){
   if (!bytes){ if (!asked.has(path)){ asked.add(path); parent.postMessage({ type:'hub:asset-get', path }, '*'); } return; }
   new THREE.GLTFLoader().parse(bytes.slice(0), '', gltf => {
     if (modelFor !== sel) return;
-    modelTemplate = gltf.scene; rebuildBodies();
+    modelTemplate = gltf.scene; modelAnims = gltf.animations || []; rebuildBodies();
   }, () => toast('Could not read that model'));
 }
 function makeBody(e){
   const outer = new THREE.Group(), inner = new THREE.Group(); outer.add(inner);
-  if (modelTemplate){ const m = modelTemplate.clone(true); fitTo(m, e.bodySize); inner.add(m); }
+  if (modelTemplate){
+    // A rigged model must be cloned with its own bones (SkeletonUtils), or the copy stays bound to the
+    // template's bones: drawn at the origin, full size, ignoring the body's movement and facing.
+    const m = THREE.SkeletonUtils ? THREE.SkeletonUtils.clone(modelTemplate) : modelTemplate.clone(true);
+    fitTo(m, e.bodySize); inner.add(m);
+    if (modelAnims.length){                             // loop every clip the model carries (e.g. Swim)
+      const mixer = new THREE.AnimationMixer(m);
+      for (const clip of modelAnims) mixer.clipAction(clip).play();
+      outer.userData.mixer = mixer;
+    }
+  }
   else {
     const geo = new THREE.ConeGeometry(e.bodySize * 0.35, e.bodySize, 10); geo.rotateX(Math.PI / 2); // tip toward +z (its front)
     inner.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color:new THREE.Color(e.color), roughness:0.6, emissive:new THREE.Color(e.color), emissiveIntensity:0.15 })));
@@ -685,7 +696,10 @@ let last = 0;
 function frame(now){
   const dt = Math.min(0.1, (now - (last || now)) / 1000); last = now;
   if (SIM.running && CAT && sel){ SIM.acc += dt * SIM.scale; while (SIM.acc >= STEP){ step(STEP); SIM.acc -= STEP; } }
-  if (CAT && sel) draw();
+  if (CAT && sel){
+    if (V.ok) for (const en of SIM.enemies){ const mx = en.body && en.body.userData.mixer; if (mx) mx.update(dt * SIM.scale); }
+    draw();
+  }
   requestAnimationFrame(frame);
 }
 function togglePlay(){ SIM.running = !SIM.running; $('play').textContent = SIM.running ? '❚❚ Pause' : '▶ Play'; $('play').classList.toggle('on', SIM.running); }
