@@ -625,7 +625,7 @@ function renderPalette() {
     for (const k of cat.pieces.filter(p => p.group === g)) {
       const b = document.createElement('button'); b.className = k.id === placeKind ? 'on' : '';
       b.innerHTML = `<span class="sw ${g}" style="background:${k.color}"></span>${esc(k.label)}`;
-      b.title = sel.size ? 'Click to place; Shift-click sets the selection to this kind' : 'Pick for placing and shapes';
+      b.title = (k.info ? k.info + '\n\n' : '') + (sel.size ? 'Click to place; Shift-click sets the selection to this kind' : 'Pick for placing and shapes');
       b.onclick = ev => { if (ev.shiftKey && sel.size) { edit(() => { for (const i of sel) pat().pieces[i].kind = k.id; }); return; } placeKind = k.id; shape.kind = k.id; setTool('place'); renderAll(); };
       grid.append(b);
     }
@@ -661,6 +661,7 @@ function renderInspector() {
   const k = kindOf(q.kind), ph = q.phase || {};
   c.innerHTML = `<h2>Piece ${idx[0] + 1}</h2>
     <div class="row"><label>Kind</label>${kindSelect('ikind', q.kind)}</div>
+    ${k && k.info ? `<div class="row"><span class="hint" style="white-space:normal;line-height:1.35">${esc(k.info)}</span></div>` : ''}
     <div class="row"><label>Name</label><input id="iname" type="text" value="${esc(q.name || '')}" placeholder="${esc((k ? k.label : q.kind) + ' ' + (idx[0] + 1))}" style="flex:1"></div>
     ${sliderRow('iangle', 'Angle', q.angle, q.angle, -180, 180, 1, undefined, 'Degrees round the ring (0 = right, 90 = top)')}
     <div class="row"><label>Spin</label><input id="ispin" type="number" step="any" data-scrub="1" value="${q.spin || 0}"><span class="hint">° (drag to change)</span></div>
