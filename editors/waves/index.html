@@ -222,9 +222,10 @@ const STAR_COLOR = '#fff3d6';
 const LOOP_GAP_S = 0.6;                            // pause before the play preview loops
 const DENSITY_BIN_S = 0.25;                        // estimate bar: arrivals are counted per quarter second
 const TUNNEL_STEP = 5;                             // play preview: world units between the scrolling tunnel rings
-const ZONE_COLOR = '#ff7a3c', ZONE_STEP = 3;       // chase range zone: colour, angle step of its outline (°)
-const RANGE_MAX = 40;                              // chase range slider maximum (units)
-const HOLD_MIN = 1, HOLD_MAX = 40;                 // aggro range (hold distance) slider limits (units)
+const ZONE_COLOR = '#ff7a3c', ZONE_STEP = 3;       // aggro zone: colour, angle step of its outline (°)
+const RANGE_MAX = 40;                              // Chaser aggro depth (chase range) slider maximum (units)
+const HOLD_MIN = 1, HOLD_MAX = 40;                 // wolf/Spawner aggro depth (hold distance) slider limits (units)
+const WIDTH_MAX = 360;                             // aggro width slider maximum (degrees; 360 = the whole ring)
 const DEPTH_SLIDER_MIN = -5, DEPTH_SLIDER_MAX = 60; // depth slider limits (widened to fit the piece's own depth)
 const SCRUB_PX = 4, SCRUB_UNIT = 0.1;              // number boxes: pixels per drag step; change per step when the box sets none
 const FOOT_FALLBACK = 0.7, DOT_MIN = 2.5;          // true-size dots: width when the catalog has none, smallest drawn radius
@@ -394,23 +395,27 @@ function glyph(kind, x, y, s, attrs = {}) {
   return el('circle', { cx: x, cy: y, r: s, fill, ...attrs });
 }
 
-// ---------- chase range zone ----------
-// A Chaser chases while the ship is within its range (a sphere round its home slot). The ship is on the orbit, so for
-// each ship angle the zone is a depth band: home depth ± sqrt(range² − chord²), where chord is the distance across the
-// tube between the home slot and that point of the orbit. The zone is that band drawn for every angle it reaches.
+// ---------- aggro zone ----------
+// Chasers, wolves and the Spawner aggro while the ship is inside a rectangle on the unrolled ring: Aggro width
+// (degrees, centred on the piece's angle) by Aggro depth. A Chaser's depth is a band of ± chaseRange round its home
+// slot; a wolf's or Spawner's is the holdDistance in front of the ship, so the ship is up to that far behind the piece.
 const chaseRangeOf = q => { const k = kindOf(q.kind); return k && k.chaseRange !== undefined ? (q.chaseRange !== undefined ? q.chaseRange : k.chaseRange) : undefined; };
+const holdOf = q => { const k = kindOf(q.kind); return k && k.holdDistance !== undefined ? (q.holdDistance !== undefined ? q.holdDistance : k.holdDistance) : undefined; };
+const widthOf = q => { const k = kindOf(q.kind); const d = k && k.aggroWidth !== undefined ? k.aggroWidth : 360; return Math.min(360, Math.max(0, q.aggroWidth !== undefined ? q.aggroWidth : d)); };
+const hasAggro = q => chaseRangeOf(q) !== undefined || holdOf(q) !== undefined;
 function chaseZone(q, centered) {
-  const range = chaseRangeOf(q); if (range === undefined) return null;
-  const rh = q.radius !== undefined ? q.radius : orbit(), R = orbit(), out = [];
+  const range = chaseRangeOf(q), hold = holdOf(q); if (range === undefined && hold === undefined) return null;
+  const near = range !== undefined ? q.depth - range : q.depth - hold, far = range !== undefined ? q.depth + range : q.depth;
+  const width = widthOf(q), out = [];
   for (let t = -180; t < 180; t += ZONE_STEP) {
     const a = centered ? q.angle + t : t;
-    const d = (a - q.angle) * Math.PI / 180, chord2 = rh * rh + R * R - 2 * rh * R * Math.cos(d);
-    out.push(chord2 < range * range ? { a, h: Math.sqrt(range * range - chord2) } : null);
+    const off = Math.abs(((a - q.angle) % 360 + 540) % 360 - 180);
+    out.push(off <= width / 2 + 1e-6 ? { a, n: near, f: far } : null);
   }
-  return { range, samples: out };
+  return { width, depth: far - near, samples: out };
 }
 // The single selected Chaser-type piece, or null.
-function zonePiece() { const p = pat(); if (!p || sel.size !== 1 || play) return null; const q = p.pieces[[...sel][0]]; return q && chaseRangeOf(q) !== undefined ? q : null; }
+function zonePiece() { const p = pat(); if (!p || sel.size !== 1 || play) return null; const q = p.pieces[[...sel][0]]; return q && hasAggro(q) ? q : null; }
 // Draws the zone into a view: xy(angle, depth) maps to the view, [dLo, dHi] clamps depths to what the view can show.
 function drawZone(svg, q, xy, dLo, dHi, ring) {
   const z = chaseZone(q, ring); if (!z) return;
@@ -418,7 +423,7 @@ function drawZone(svg, q, xy, dLo, dHi, ring) {
   let fill = '', lo = '', hi = '', open = false;
   for (const s of z.samples) {
     if (!s) { open = false; continue; }
-    const n = clamp(q.depth - s.h), f = clamp(q.depth + s.h);
+    const n = clamp(s.n), f = clamp(s.f);
     const p1 = xy(s.a - half, n), p2 = xy(s.a + half, n), p3 = xy(s.a + half, f), p4 = xy(s.a - half, f);
     fill += `M${p1}L${p2}L${p3}L${p4}Z`;
     const [nx, ny] = xy(s.a, n), [fx, fy] = xy(s.a, f);
@@ -428,7 +433,7 @@ function drawZone(svg, q, xy, dLo, dHi, ring) {
   const g = el('g', { 'pointer-events': 'none' });
   g.append(el('path', { d: fill, fill: ZONE_COLOR, 'fill-opacity': .14, 'shape-rendering': 'crispEdges' }));
   for (const d of [lo, hi]) g.append(el('path', { d, fill: 'none', stroke: ZONE_COLOR, 'stroke-opacity': .8, 'stroke-width': .7, 'stroke-dasharray': '2 1.5' }));
-  const tt = el('title'); tt.textContent = `Chase range ${r2(z.range)}: the ship anywhere in this zone starts the chase`; g.append(tt);
+  const tt = el('title'); tt.textContent = `Aggro zone ${r2(z.width)}° wide, ${r2(z.depth)} deep: the ship anywhere in it aggroes this piece`; g.append(tt);
   svg.append(g);
 }
 
@@ -665,8 +670,9 @@ function renderInspector() {
     <div class="row"><label>Affix</label>${optionSelect('iaffix', cat.affixes, q.affix, 'Prefab default')}</div>
     <div class="row"><label>Spiral speed</label><input id="ispiral" type="number" step="any" value="${num(q.spiralSpeed)}" placeholder="default"><span class="hint">spiral rocks</span></div>
     ${sizeRow([q])}
-    ${chaseRangeOf(q) !== undefined ? `<div class="row"><label>Chase range</label><input id="irangeS" type="range" min="0" max="${RANGE_MAX}" step="0.5" value="${chaseRangeOf(q)}" style="flex:1 1 60px;min-width:0"><input id="irange" type="number" min="0" step="any" style="width:52px" value="${num(q.chaseRange)}" placeholder="${k.chaseRange}" title="Blank = the prefab's ${k.chaseRange}"></div>` : ''}
-    ${k && k.holdDistance !== undefined ? sliderRow('ihold', 'Aggro range', q.holdDistance ?? k.holdDistance, num(q.holdDistance), HOLD_MIN, Math.max(HOLD_MAX, k.holdDistance), 0.5, k.holdDistance, `How far ahead of the ship it stops riding the pattern and holds to attack. Blank = the prefab's ${k.holdDistance}`) : ''}
+    ${chaseRangeOf(q) !== undefined ? `<div class="row"><label>Aggro depth</label><input id="irangeS" type="range" min="0" max="${RANGE_MAX}" step="0.5" value="${chaseRangeOf(q)}" style="flex:1 1 60px;min-width:0"><input id="irange" type="number" min="0" step="any" style="width:52px" value="${num(q.chaseRange)}" placeholder="${k.chaseRange}" title="How far before or past its home slot the ship may be to start a chase. Blank = the prefab's ${k.chaseRange}"></div>` : ''}
+    ${k && k.holdDistance !== undefined ? sliderRow('ihold', 'Aggro depth', q.holdDistance ?? k.holdDistance, num(q.holdDistance), HOLD_MIN, Math.max(HOLD_MAX, k.holdDistance), 0.5, k.holdDistance, `How far ahead of the ship it stops riding the pattern and holds to attack. Blank = the prefab's ${k.holdDistance}`) : ''}
+    ${k && k.aggroWidth !== undefined ? sliderRow('iwidth', 'Aggro width', widthOf(q), num(q.aggroWidth), 0, WIDTH_MAX, 1, k.aggroWidth, `Arc round the ring, centred on this piece, the ship must be inside to aggro it, degrees (360 = the whole ring). Blank = the prefab's ${k.aggroWidth}`) : ''}
     <div class="row"><label>Phase timing</label><input id="ph0" type="number" min="0" step="any" value="${num(ph.solid)}" placeholder="solid" title="Solid seconds"><input id="ph1" type="number" min="0" step="any" value="${num(ph.phased)}" placeholder="phased" title="Phased seconds"></div>
     <div class="row"><label></label><input id="ph2" type="number" min="0" step="any" value="${num(ph.flicker)}" placeholder="flicker" title="Flicker seconds"><input id="ph3" type="number" min="0.001" step="any" value="${num(ph.interval)}" placeholder="interval" title="Flicker interval"><span class="hint">blank = default</span></div>
     ${toolButtons()}`;
@@ -676,6 +682,7 @@ function renderInspector() {
   $('ispin').onchange = e => edit(() => setPiece(q, 'spin', +e.target.value || 0));
   bindSlider('idepth', q, 'depth', undefined, v => v);
   if ($('iholdS')) bindSlider('ihold', q, 'holdDistance', k.holdDistance, v => Math.max(HOLD_MIN, v));
+  if ($('iwidthS')) bindSlider('iwidth', q, 'aggroWidth', k.aggroWidth, v => Math.min(WIDTH_MAX, Math.max(0, v)));
   $('iorbit').onchange = e => edit(() => setPiece(q, 'radius', e.target.checked ? null : orbit() + 1.5));
   if ($('iradius')) $('iradius').onchange = e => edit(() => setPiece(q, 'radius', Math.max(0, +e.target.value || 0)));
   $('ipath').onchange = e => edit(() => setPiece(q, 'path', e.target.value === '__default' ? undefined : e.target.value));
