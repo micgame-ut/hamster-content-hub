@@ -54,7 +54,7 @@ function openType(id) {
   host.querySelector('.placeholder')?.remove();
   if (hasEditor(id)) { showEditor(id, host); return; }
   hideEditors();
-  const rows = Array.isArray(t.data.items) ? `${t.data.items.length} rows` : Array.isArray(t.data.game) ? `${t.data.game.length} phases` : '';
+  const rows = Array.isArray(t.data.items) ? `${t.data.items.length} rows` : Array.isArray(t.data.game) ? `${t.data.game.length} phases` : Array.isArray(t.data.enemies) ? `${t.data.enemies.length} edited` : '';
   host.append(el('div', { className: 'placeholder' },
     el('h1', { textContent: t.entry.title }),
     el('p', { textContent: `${config.contentRoot}/${t.entry.path} on ${content.branch} · ${rows}` }),
@@ -67,6 +67,7 @@ function renderChanges() {
   const files = content.dirty();
   const lines = [];
   for (const f of files) {
+    if (f.binary) { lines.push(`Art: ${f.asset} (${Math.max(1, Math.round(f.size / 1024))} KB)`); continue; }
     const t = content.get(f.id);
     lines.push(...diff(JSON.parse(f.before), t.data, t.schema, t.entry.title));
   }

@@ -1,0 +1,726 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Enemy Lab (content hub)</title>
+<style>
+:root{
+  --bg:#0b0a12; --panel:#14121f; --panel2:#1b1829; --line:#2c2840; --text:#ece6d6; --dim:#9a93ad; --faint:#5f5874;
+  --gold:#f5c542; --red:#ff5d5d; --cyan:#4fd6d0; --orange:#ff9a3c; --violet:#b48cff; --green:#7ee07e;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:13px/1.45 system-ui,Segoe UI,Roboto,sans-serif}
+body{display:flex;flex-direction:column;overflow:hidden}
+button,input,select{font:inherit;color:inherit}
+button{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:4px 9px;cursor:pointer}
+button:hover{border-color:var(--dim)}
+button.on{background:#3a3150;border-color:var(--gold);color:#fff}
+button:disabled{opacity:.4;cursor:default}
+button.mini{padding:1px 6px;font-size:11px}
+input[type=number],select{background:#0f0d18;border:1px solid var(--line);border-radius:5px;padding:2px 5px}
+input[type=number]{width:64px}
+input[type=range]{accent-color:var(--gold);flex:1;min-width:60px}
+h2{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);margin:0 0 8px}
+h3{font-size:11px;margin:14px 0 4px;color:var(--dim);text-transform:uppercase;letter-spacing:.06em}
+header{display:flex;align-items:center;gap:8px;padding:8px 14px;border-bottom:1px solid var(--line);background:#0e0c17;flex:none}
+header h1{font-size:15px;margin:0 10px 0 0;font-weight:600}
+header .sp{flex:1}
+#status{color:var(--faint);font-size:12px}
+main{flex:1;min-height:0;display:grid;grid-template-columns:220px minmax(420px,1fr) 340px}
+main>section{min-height:0;overflow:auto;padding:10px;border-right:1px solid var(--line)}
+main>section:last-child{border-right:0}
+.li{display:flex;align-items:center;gap:8px;padding:5px 7px;border:1px solid transparent;border-radius:7px;cursor:pointer}
+.li:hover{background:var(--panel);border-color:var(--line)}
+.li.active{border-color:var(--gold);background:var(--panel)}
+.li .dot{width:10px;height:10px;border-radius:50%;flex:none}
+.li .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.li .tag{color:var(--faint);font-size:10px;text-transform:uppercase;letter-spacing:.05em}
+.li .tag.sim{color:var(--cyan)}
+.li .ed{color:var(--gold);font-size:11px}
+#mid{display:flex;flex-direction:column;gap:8px;padding:10px}
+.bar{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.bar .sep{width:1px;height:22px;background:var(--line);margin:0 3px}
+.bar label{color:var(--dim);font-size:12px;display:flex;align-items:center;gap:5px}
+.bar label input[type=range]{width:90px;flex:none}
+.bar .val{color:var(--text);font-variant-numeric:tabular-nums;min-width:30px;font-size:12px}
+#view{flex:1;min-height:260px;position:relative;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#0c0a14}
+#view canvas{display:block;width:100%;height:100%}
+#noGl{position:absolute;inset:0;display:none;place-items:center;color:var(--dim)}
+#nosim{position:absolute;left:10px;top:10px;color:var(--dim);font-size:12px;background:#0e0c17cc;padding:4px 8px;border-radius:6px;display:none}
+#legend{position:absolute;right:10px;top:10px;font-size:11px;color:var(--dim);background:#0e0c17cc;padding:5px 8px;border-radius:6px;line-height:1.6}
+#legend i{display:inline-block;width:14px;height:3px;margin-right:5px;vertical-align:middle}
+#states{flex:none;display:flex;gap:6px;flex-wrap:wrap;min-height:24px}
+.st{font-size:11px;padding:2px 7px;border-radius:10px;background:var(--panel2);border:1px solid var(--line);color:var(--dim)}
+.st b{color:var(--text);font-weight:600}
+#log{flex:none;height:70px;overflow:auto;font-size:11px;color:var(--dim);background:#0f0d18;border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+#log .hit{color:var(--red)} #log .miss{color:var(--green)}
+.info{color:var(--dim);font-size:12px;margin:0 0 8px}
+.field{margin:4px 0 8px}
+.field .top{display:flex;align-items:center;gap:6px}
+.field .lb{flex:1;font-size:12px;color:var(--text)}
+.field.over .lb{color:var(--gold)}
+.field .tip{color:var(--faint);font-size:11px;margin:1px 0 3px}
+.field .ctl{display:flex;align-items:center;gap:6px}
+.field .reset{visibility:hidden}
+.field.over .reset{visibility:visible}
+.modelbox{display:flex;align-items:center;gap:8px;border:1px dashed var(--line);border-radius:8px;padding:8px;font-size:12px;color:var(--dim)}
+.modelbox.over{border-color:var(--gold);background:#1d1830}
+.modelbox .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+#toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#2a2338;border:1px solid var(--gold);padding:6px 12px;border-radius:8px;display:none}
+</style>
+</head>
+<body>
+<header>
+  <h1>Enemy Lab</h1>
+  <span id="status">Waiting for the hub…</span>
+  <span class="sp"></span>
+  <button id="undo" title="Undo (Ctrl+Z)">Undo</button>
+  <button id="redo" title="Redo (Ctrl+Y)">Redo</button>
+</header>
+<main>
+  <section><h2>Enemies</h2><div id="list"></div></section>
+  <section id="mid">
+    <div class="bar">
+      <button id="play" class="on" title="Play / pause (Space)">❚❚ Pause</button>
+      <button id="restart" title="Respawn (R)">↺ Restart</button>
+      <button id="slow" title="Quarter speed">×0.25</button>
+      <span class="sep"></span>
+      <label>Ship <select id="mode"><option value="still">Stationary</option><option value="move">Moving</option><option value="weave">Weave</option></select></label>
+      <label id="orbitL">Orbit <input type="range" id="orbit" min="0" max="360" step="5" value="120"><span class="val" id="orbitV"></span></label>
+      <button id="dir" class="mini" title="Orbit direction">⟲</button>
+      <label id="weaveL">Every <input type="range" id="weave" min="0.3" max="4" step="0.1" value="1.2"><span class="val" id="weaveV"></span></label>
+      <label>Forward <input type="range" id="speed" min="0" max="100" step="1" value="30"><span class="val" id="speedV"></span></label>
+    </div>
+    <div class="bar">
+      <label>Count <input type="range" id="count" min="1" max="6" step="1" value="1"><span class="val" id="countV"></span></label>
+      <label>Spawn at <input type="range" id="at" min="-180" max="180" step="5" value="0"><span class="val" id="atV"></span></label>
+      <label>Spawn depth <input type="range" id="depth" min="5" max="60" step="1" value="44"><span class="val" id="depthV"></span></label>
+      <span class="sep"></span>
+      <button id="camGame" class="on">Game view</button>
+      <button id="camOrbit">Orbit view</button>
+    </div>
+    <div id="view">
+      <div id="noGl">3D preview needs WebGL.</div>
+      <div id="nosim">No motion yet for this enemy: model and sliders only.</div>
+      <div id="legend">
+        <div><i style="background:#ff9a3c"></i>aggro zone</div>
+        <div><i style="background:#ff5d5d"></i>aim / lock</div>
+        <div><i style="background:#4fd6d0"></i>lock depth</div>
+      </div>
+    </div>
+    <div id="states"></div>
+    <div id="log"></div>
+  </section>
+  <section id="side"></section>
+</main>
+<input type="file" id="modelFile" accept=".glb,model/gltf-binary" hidden>
+<div id="toast"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+// Content hub edition: the hub posts { type:'enemies:init', data, catalog, ship } after this page says it is ready.
+// data = Content/enemies/enemies.json ({ version, enemies:[{ id, model, overrides:[{ field, value }] }] });
+// catalog = Content/_catalogs/enemy_catalog.json (written by Unity: every enemy's tunable fields and the world numbers).
+// Every edit posts { type:'enemies:changed', data } back. Models go through the hub as binary uploads (hub:asset-put).
+'use strict';
+
+/* ---------- juice / tuning constants ---------- */
+const STEP = 1 / 120;            // simulation step, seconds
+const SHIP_HALF_WIDTH = 0.45;    // added to an enemy's hit radius for contact (WolfMove.ShipHalfWidth)
+const DESPAWN_BEHIND = 5;        // EnemyTypeSO default despawn distance behind the camera
+const MODEL_MAX_BYTES = 5 * 1048576;
+const MARK_SECONDS = 2.5;        // hit/miss markers fade over this
+const SPREAD_DEG = 30;           // copies (Count > 1) are spaced this far round the ring
+
+const $ = id => document.getElementById(id);
+let CAT = null, data = null, sel = null;
+let undoStack = [], redoStack = [], postTimer = 0;
+
+function toast(msg){ const t = $('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => t.style.display = 'none', 2600); }
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
+
+/* ---------- data ---------- */
+const entryOf = id => CAT.enemies.find(e => e.id === id);
+function rowOf(id, make){
+  let r = data.enemies.find(e => e.id === id);
+  if (!r && make){ r = { id, model: '', overrides: [] }; data.enemies.push(r); }
+  return r;
+}
+/** The value a field has in the lab: the hub override, else the prefab's own. */
+function valueOf(id, key){
+  const r = rowOf(id), o = r && r.overrides && r.overrides.find(o => o.field === key);
+  if (o) return o.value;
+  const f = entryOf(id).fields.find(f => f.key === key);
+  return f ? f.value : 0;
+}
+const isOver = (id, key) => !!(rowOf(id)?.overrides || []).find(o => o.field === key);
+/** Applies one edit (fn mutates data), records undo, posts the result to the hub. */
+function commit(fn){
+  undoStack.push(JSON.stringify(data)); if (undoStack.length > 200) undoStack.shift();
+  redoStack = [];
+  fn();
+  tidy();
+  send();
+}
+/** Drops empty rows so enemies.json stays small. */
+function tidy(){ data.enemies = data.enemies.filter(r => (r.overrides && r.overrides.length) || r.model); }
+function send(){
+  clearTimeout(postTimer);
+  postTimer = setTimeout(() => { parent.postMessage({ type:'enemies:changed', data }, '*'); $('status').textContent = 'Sent to the hub'; }, 200);
+  renderList(); $('undo').disabled = !undoStack.length; $('redo').disabled = !redoStack.length;
+}
+function setOverride(id, key, value){
+  const f = entryOf(id).fields.find(f => f.key === key);
+  const same = Math.abs(value - f.value) < 1e-9;
+  const r = rowOf(id, !same);
+  if (!r) return;
+  r.overrides = (r.overrides || []).filter(o => o.field !== key);
+  if (!same) r.overrides.push({ field:key, value });
+}
+function undo(){ if (!undoStack.length) return; redoStack.push(JSON.stringify(data)); data = JSON.parse(undoStack.pop()); send(); renderSide(); loadModel(); }
+function redo(){ if (!redoStack.length) return; undoStack.push(JSON.stringify(data)); data = JSON.parse(redoStack.pop()); send(); renderSide(); loadModel(); }
+
+/* ---------- list and side panel ---------- */
+function renderList(){
+  $('list').innerHTML = CAT.enemies.map(e => {
+    const r = rowOf(e.id), n = (r?.overrides || []).length + (r?.model ? 1 : 0);
+    return `<div class="li${e.id === sel ? ' active' : ''}" data-id="${esc(e.id)}" title="${esc(e.info)}">
+      <span class="dot" style="background:${esc(e.color)}"></span><span class="nm">${esc(e.label)}</span>
+      ${n ? `<span class="ed">●${n}</span>` : ''}<span class="tag${e.sim ? ' sim' : ''}">${e.sim ? 'sim' : 'static'}</span></div>`;
+  }).join('');
+}
+function numFmt(v, kind){ return kind === 'int' ? String(Math.round(v)) : String(+(+v).toFixed(3)); }
+/** Slider bounds: Range when the field has one, else Min up to a generous multiple of the prefab value. */
+function bounds(f, v){
+  const lo = f.hasMin ? f.min : Math.min(0, v);
+  const hi = f.hasMax ? f.max : Math.max(lo + 1, Math.abs(f.value) * 3, v * 1.5, lo + 1);
+  const step = f.kind === 'int' ? 1 : (hi - lo) <= 2 ? 0.01 : (hi - lo) <= 20 ? 0.05 : (hi - lo) <= 200 ? 0.5 : 1;
+  return { lo, hi, step };
+}
+function fieldHtml(e, f){
+  const v = valueOf(e.id, f.key), over = isOver(e.id, f.key);
+  let ctl;
+  if (f.kind === 'bool') ctl = `<input type="checkbox" data-k="${esc(f.key)}" ${v ? 'checked' : ''}>`;
+  else if (f.kind === 'enum') ctl = `<select data-k="${esc(f.key)}">${f.options.map((o, i) => `<option value="${i}"${i === Math.round(v) ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
+  else {
+    const b = bounds(f, v);
+    ctl = `<input type="range" data-k="${esc(f.key)}" min="${b.lo}" max="${b.hi}" step="${b.step}" value="${v}"><input type="number" data-n="${esc(f.key)}" step="${b.step}" value="${numFmt(v, f.kind)}"${f.hasMin ? ` min="${f.min}"` : ''}${f.hasMax ? ` max="${f.max}"` : ''}>`;
+  }
+  return `<div class="field${over ? ' over' : ''}" data-f="${esc(f.key)}">
+    <div class="top"><span class="lb">${esc(f.label)}</span><button class="mini reset" data-reset="${esc(f.key)}" title="Back to the prefab's value (${numFmt(f.value, f.kind === 'float' ? 'float' : 'int')})">↺</button></div>
+    <div class="tip">${esc(f.tip)}</div><div class="ctl">${ctl}</div></div>`;
+}
+function renderSide(){
+  const e = entryOf(sel), r = rowOf(sel);
+  let h = `<h2>${esc(e.label)}</h2><p class="info">${esc(e.info || '')}</p>`;
+  h += `<h3>Model</h3><div class="modelbox" id="modelBox"><span class="nm">${r?.model ? esc(r.model) : 'Drop a .glb (up to 5 MB) or choose one. Front faces +Z (Blender: Front view, −Y).'}</span>
+        <button class="mini" id="modelPick">Choose…</button>${r?.model ? '<button class="mini" id="modelDel">Remove</button>' : ''}</div>`;
+  const groups = [];
+  for (const f of e.fields){ let g = groups.find(g => g.name === f.group); if (!g) groups.push(g = { name:f.group, fields:[] }); g.fields.push(f); }
+  for (const g of groups) h += `<h3>${esc(g.name || 'Movement')}</h3>` + g.fields.map(f => fieldHtml(e, f)).join('');
+  if (e.fields.some(f => isOver(sel, f.key))) h += `<div style="margin-top:12px"><button id="resetAll">↺ Reset all to prefab</button></div>`;
+  $('side').innerHTML = h;
+}
+/** Live slider drag: one undo step per drag (pushed on the first input), the hub gets the value on release. */
+let dragKey = null;
+$('side').addEventListener('input', ev => {
+  const t = ev.target, key = t.dataset.k || t.dataset.n; if (!key) return;
+  const f = entryOf(sel).fields.find(f => f.key === key);
+  let v = t.type === 'checkbox' ? (t.checked ? 1 : 0) : +t.value;
+  if (!isFinite(v)) return;
+  if (f.kind === 'int' || f.kind === 'enum') v = Math.round(v);
+  if (dragKey !== key){ undoStack.push(JSON.stringify(data)); redoStack = []; dragKey = key; }
+  setOverride(sel, key, v); tidy();
+  const box = t.closest('.field');
+  box.classList.toggle('over', isOver(sel, key));
+  const other = box.querySelector(t.dataset.k ? `[data-n]` : `[data-k]`);
+  if (other && other !== t) other.value = t.dataset.k ? numFmt(v, f.kind) : v;
+  if (t.type !== 'range') { dragKey = null; send(); }
+});
+$('side').addEventListener('change', ev => { if (ev.target.type === 'range'){ dragKey = null; send(); } });
+$('side').addEventListener('click', ev => {
+  const t = ev.target;
+  if (t.dataset.reset){ commit(() => setOverride(sel, t.dataset.reset, entryOf(sel).fields.find(f => f.key === t.dataset.reset).value)); renderSide(); }
+  else if (t.id === 'resetAll'){ commit(() => { const r = rowOf(sel); if (r) r.overrides = []; }); renderSide(); }
+  else if (t.id === 'modelPick') $('modelFile').click();
+  else if (t.id === 'modelDel'){ commit(() => { const r = rowOf(sel); if (r) r.model = ''; }); renderSide(); loadModel(); }
+});
+$('list').addEventListener('click', ev => { const li = ev.target.closest('.li'); if (li) select(li.dataset.id); });
+$('modelFile').addEventListener('change', ev => { useModel(ev.target.files[0]); ev.target.value = ''; });
+$('side').addEventListener('dragover', ev => { const b = ev.target.closest('#modelBox'); if (!b) return; ev.preventDefault(); b.classList.add('over'); });
+$('side').addEventListener('dragleave', ev => { const b = ev.target.closest('#modelBox'); if (b && !b.contains(ev.relatedTarget)) b.classList.remove('over'); });
+$('side').addEventListener('drop', ev => { const b = ev.target.closest('#modelBox'); if (!b) return; ev.preventDefault(); b.classList.remove('over'); useModel(ev.dataTransfer.files && ev.dataTransfer.files[0]); });
+$('undo').onclick = undo; $('redo').onclick = redo;
+document.addEventListener('keydown', ev => {
+  if (ev.target.closest && ev.target.closest('input,select,textarea')) return;
+  if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z'){ ev.preventDefault(); ev.shiftKey ? redo() : undo(); }
+  else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'y'){ ev.preventDefault(); redo(); }
+  else if (ev.key === ' '){ ev.preventDefault(); togglePlay(); }
+  else if (ev.key.toLowerCase() === 'r') restart();
+});
+
+function select(id){ sel = id; renderList(); renderSide(); loadModel(); restart(); }
+
+/* ---------- models (uploads through the hub) ---------- */
+const modelBytes = new Map(), asked = new Set();   // Content/ path → ArrayBuffer; paths requested
+async function useModel(file){
+  if (!file || !sel) return;
+  if (!/\.glb$/i.test(file.name)){ toast('Use a .glb file'); return; }
+  if (file.size > MODEL_MAX_BYTES){ toast(`${(file.size / 1048576).toFixed(1)} MB is over the 5 MB limit`); return; }
+  const bytes = await file.arrayBuffer();
+  const path = '_art/enemies/' + sel + '.glb';
+  modelBytes.set(path, bytes.slice(0));
+  parent.postMessage({ type:'hub:asset-put', path, bytes }, '*', [bytes]);
+  commit(() => { rowOf(sel, true).model = path; });
+  renderSide(); loadModel();
+}
+window.addEventListener('message', ev => {
+  if (ev.source !== parent || !ev.data) return;
+  if (ev.data.type === 'enemies:asset'){ if (ev.data.bytes){ modelBytes.set(ev.data.path, ev.data.bytes); if (rowOf(sel)?.model === ev.data.path) loadModel(); } }
+  else if (ev.data.type === 'enemies:asset-put' && !ev.data.ok) toast(ev.data.problem || 'The hub refused that model');
+  else if (ev.data.type === 'enemies:saved') $('status').textContent = 'Saved';
+});
+
+/* ---------- 3D view ---------- */
+// Unity's unbent lane space (ring centre at x,y = 0,0; ship depth z = 0; enemies come from +z) maps to three.js as
+// (x, y, -z), so the camera sits at +z looking down -z like the game camera looks down +z.
+const V = { ok:false };
+const tv = (x, y, z) => new THREE.Vector3(x, y, -z);
+function initView(){
+  if (!window.THREE){ $('noGl').style.display = 'grid'; return; }
+  const host = $('view');
+  let renderer;
+  try { renderer = new THREE.WebGLRenderer({ antialias:true }); } catch(e){ $('noGl').style.display = 'grid'; return; }
+  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  host.insertBefore(renderer.domElement, host.firstChild);
+  const scene = new THREE.Scene(); scene.background = new THREE.Color(0x0c0a14); scene.fog = new THREE.Fog(0x0c0a14, 30, 75);
+  const cam = new THREE.PerspectiveCamera(60, 1, 0.05, 300);
+  const controls = THREE.OrbitControls ? new THREE.OrbitControls(cam, renderer.domElement) : null;
+  if (controls){ controls.enabled = false; controls.target.set(0, 0, -12); }
+  scene.add(new THREE.HemisphereLight(0xcfd8ff, 0x201830, 1.0));
+  const sun = new THREE.DirectionalLight(0xffffff, 0.8); sun.position.set(3, 6, 8); scene.add(sun);
+  Object.assign(V, { ok:true, renderer, scene, cam, controls, gameCam:true, dyn:new THREE.Group(), enemies:new Map() });
+  scene.add(V.dyn);
+  buildTube();
+  loadShip();
+  const fit = () => { const w = host.clientWidth, h = host.clientHeight; renderer.setSize(w, h, false); cam.aspect = w / Math.max(1, h); cam.updateProjectionMatrix(); };
+  new ResizeObserver(fit).observe(host); fit();
+  setCam(true);
+}
+function setCam(game){
+  V.gameCam = game;
+  $('camGame').classList.toggle('on', game); $('camOrbit').classList.toggle('on', !game);
+  if (!V.ok) return;
+  if (game){ V.cam.position.set(0, 0, CAT ? CAT.cameraBehind : 7); V.cam.lookAt(0, 0, -20); if (V.controls) V.controls.enabled = false; }
+  else { V.cam.position.set(14, 10, 8); if (V.controls){ V.controls.enabled = true; V.controls.target.set(0, 0, -14); V.controls.update(); } }
+}
+$('camGame').onclick = () => setCam(true); $('camOrbit').onclick = () => setCam(false);
+const lineMat = c => new THREE.LineBasicMaterial({ color:c, transparent:true, opacity:1 });
+function circlePts(r, z, a0 = 0, a1 = 360, n = 64){
+  const pts = []; for (let i = 0; i <= n; i++){ const a = (a0 + (a1 - a0) * i / n) * Math.PI / 180; pts.push(tv(Math.cos(a) * r, Math.sin(a) * r, z)); } return pts;
+}
+function buildTube(){
+  if (V.tube) V.scene.remove(V.tube);
+  const g = new THREE.Group(), R = CAT ? CAT.ringRadius : 3.15, far = CAT ? CAT.spawnDistance : 44;
+  g.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(circlePts(R, 0)), lineMat(0xf5c542)));
+  for (let z = 10; z <= far + 0.1; z += 10) g.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(circlePts(R, z)), new THREE.LineBasicMaterial({ color:0x2c2840 })));
+  for (let k = 0; k < 12; k++){ const a = k * Math.PI / 6; g.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([tv(Math.cos(a) * R, Math.sin(a) * R, -2), tv(Math.cos(a) * R, Math.sin(a) * R, far)]), new THREE.LineBasicMaterial({ color:0x1f1b2e }))); }
+  V.tube = g; V.scene.add(g);
+}
+function loadShip(){
+  V.ship = new THREE.Group(); V.scene.add(V.ship);
+  const cone = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.8, 12), new THREE.MeshStandardMaterial({ color:0xf5c542, roughness:0.5 }));
+  cone.rotation.x = -Math.PI / 2; V.ship.add(cone);
+  if (!HUB_SHIP || !THREE.GLTFLoader) return;
+  new THREE.GLTFLoader().parse(HUB_SHIP.slice(0), '', gltf => {
+    V.ship.remove(cone);
+    const m = gltf.scene; fitTo(m, 0.9); V.ship.add(m);
+  }, () => {});
+}
+/** Scales an object so its largest side is size and centres it on its parent. */
+function fitTo(obj, size){
+  const b = new THREE.Box3().setFromObject(obj), s = b.getSize(new THREE.Vector3()), side = Math.max(s.x, s.y, s.z) || 1;
+  obj.scale.multiplyScalar(size / side);
+  const c = new THREE.Box3().setFromObject(obj).getCenter(new THREE.Vector3());
+  obj.position.sub(c);
+}
+let modelTemplate = null, modelFor = null;
+/** Loads the selected enemy's uploaded model (asks the hub for it the first time), or falls back to a placeholder. */
+function loadModel(){
+  modelTemplate = null; modelFor = sel;
+  const path = rowOf(sel)?.model;
+  rebuildBodies();
+  if (!path || !THREE.GLTFLoader) return;
+  const bytes = modelBytes.get(path);
+  if (!bytes){ if (!asked.has(path)){ asked.add(path); parent.postMessage({ type:'hub:asset-get', path }, '*'); } return; }
+  new THREE.GLTFLoader().parse(bytes.slice(0), '', gltf => {
+    if (modelFor !== sel) return;
+    modelTemplate = gltf.scene; rebuildBodies();
+  }, () => toast('Could not read that model'));
+}
+function makeBody(e){
+  const outer = new THREE.Group(), inner = new THREE.Group(); outer.add(inner);
+  if (modelTemplate){ const m = modelTemplate.clone(true); fitTo(m, e.bodySize); inner.add(m); }
+  else {
+    const geo = new THREE.ConeGeometry(e.bodySize * 0.35, e.bodySize, 10); geo.rotateX(Math.PI / 2); // tip toward +z (its front)
+    inner.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color:new THREE.Color(e.color), roughness:0.6, emissive:new THREE.Color(e.color), emissiveIntensity:0.15 })));
+  }
+  return outer;
+}
+function rebuildBodies(){
+  if (!V.ok) return;
+  for (const en of SIM.enemies){ if (en.body) V.scene.remove(en.body); en.body = makeBody(entryOf(sel)); V.scene.add(en.body); }
+}
+
+/* ---------- simulation (ports of WolfMove, WolfPack, ChaserMove, SpawnerMove) ---------- */
+const D2R = Math.PI / 180, R2D = 180 / Math.PI;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const deltaAngle = (a, b) => { let d = ((b - a) % 360 + 540) % 360 - 180; return d; };
+const moveTowards = (c, t, m) => Math.abs(t - c) <= m ? t : c + Math.sign(t - c) * m;
+/** Unity Mathf.SmoothDamp; returns [value, velocity]. */
+function smoothDamp(cur, target, vel, smooth, maxSpeed, dt){
+  smooth = Math.max(0.0001, smooth);
+  const omega = 2 / smooth, x = omega * dt, exp = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+  let change = cur - target; const orig = target, maxChange = maxSpeed * smooth;
+  change = clamp(change, -maxChange, maxChange); target = cur - change;
+  const temp = (vel + omega * change) * dt; vel = (vel - omega * temp) * exp;
+  let out = target + (change + temp) * exp;
+  if ((orig - cur > 0) === (out > orig)){ out = orig; vel = (out - orig) / dt; }
+  return [out, vel];
+}
+const smoothDampAngle = (cur, target, vel, smooth, maxSpeed, dt) => smoothDamp(cur, cur + deltaAngle(cur, target), vel, smooth, maxSpeed, dt);
+const v3 = (x = 0, y = 0, z = 0) => ({ x, y, z });
+const add = (a, b) => v3(a.x + b.x, a.y + b.y, a.z + b.z), sub = (a, b) => v3(a.x - b.x, a.y - b.y, a.z - b.z);
+const mul = (a, s) => v3(a.x * s, a.y * s, a.z * s), len = a => Math.hypot(a.x, a.y, a.z);
+const dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
+/** Vector3.RotateTowards for unit vectors (no magnitude change). */
+function rotateTowards(from, to, maxRad){
+  const d = clamp(dot(from, to), -1, 1), ang = Math.acos(d);
+  if (ang <= maxRad || ang < 1e-6) return to;
+  let axis = sub(to, mul(from, d)); const al = len(axis);
+  if (al < 1e-6) return from;
+  axis = mul(axis, 1 / al);
+  return add(mul(from, Math.cos(maxRad)), mul(axis, Math.sin(maxRad)));
+}
+
+const SIM = { t:0, enemies:[], marks:[], running:true, scale:1, acc:0, ship:{ deg:-90, dir:1, weaveT:0 }, pack:null };
+const P = key => valueOf(sel, key);                           // a field of the selected enemy (override or prefab)
+const R = () => CAT.ringRadius;
+const worldSpeed = () => CAT.approachSpeed + (+$('speed').value) * CAT.speedMultiplier;   // rocks (World.ApproachSpeed)
+const approach = () => worldSpeed() * P('type._approachScale');                            // Enemy.ApproachSpeed
+const ownSpeed = m => CAT.approachSpeed * P('type._approachScale') * m;                    // Enemy.OwnSpeed
+const aggroSpeed = m => Math.max(ownSpeed(m), worldSpeed());                               // Enemy.AggroSpeed
+const ringPoint = (deg, z, r) => v3(Math.cos(deg * D2R) * (r ?? R()), Math.sin(deg * D2R) * (r ?? R()), z);
+const shipPoint = () => ringPoint(SIM.ship.deg, 0);
+const camZ = () => -CAT.cameraBehind;
+const shipInWidth = (slotDeg, width, margin = 0) => width >= 360 || Math.abs(deltaAngle(SIM.ship.deg, slotDeg)) <= width / 2 + (margin > 0 ? margin / Math.max(0.01, R()) * R2D : 0);
+const ROLES = ['Pack', 'Alpha', 'Flanker', 'Pup'];
+
+function restart(){
+  for (const en of SIM.enemies) if (en.body) V.scene && V.scene.remove(en.body);
+  SIM.t = 0; SIM.enemies = []; SIM.marks = []; SIM.ship.weaveT = 0; SIM.ship.deg = -90;
+  SIM.pack = { holders:[], diver:null, diver2:null, timer:0, shipDeg:SIM.ship.deg, shipTurn:0, has:false, spin:0, alphas:0 };
+  $('log').innerHTML = '';
+  if (!CAT || !sel) return;
+  const e = entryOf(sel), n = +$('count').value, at = +$('at').value, depth = +$('depth').value;
+  for (let i = 0; i < n; i++){
+    const deg = SIM.ship.deg + at + (i - (n - 1) / 2) * SPREAD_DEG;
+    const en = { i, kind:e.sim, pos:ringPoint(deg, depth), angle:deg, radius:R(), angVel:0, alive:true, prevZ:depth, face:true, state:'', body:null };
+    begin(en);
+    SIM.enemies.push(en);
+  }
+  $('nosim').style.display = e.sim ? 'none' : 'block';
+  rebuildBodies();
+}
+function begin(en){
+  if (en.kind === 'wolf'){
+    Object.assign(en, { state:'Arrive', vel:v3(), detached:false, feinted:false, oneShot:ROLES[Math.round(P('move._role'))] === 'Pup', provoked:false, slotDeg:en.angle, launch:ROLES[Math.round(P('move._role'))] === 'Pup', timer:0, age:0 });
+    if (ROLES[Math.round(P('move._role'))] === 'Alpha') SIM.pack.alphas++;
+  } else if (en.kind === 'chaser'){
+    Object.assign(en, { state:'Home', provoked:false, vel:v3(), home:{ ...en.pos }, age:0 });
+  } else if (en.kind === 'spawner'){
+    Object.assign(en, { state:'Approach', holdLeft:0, slotDeg:en.angle });
+  } else en.state = 'Static';
+}
+function log(cls, msg){ const d = document.createElement('div'); d.className = cls; d.textContent = `${SIM.t.toFixed(1)}s  ${msg}`; $('log').prepend(d); while ($('log').childElementCount > 60) $('log').lastChild.remove(); }
+function follow(en, target, smooth, maxRate, dt){ [en.angle, en.angVel] = smoothDampAngle(en.angle, target, en.angVel, Math.max(0.01, smooth), maxRate, dt); }
+
+/* ship */
+function stepShip(dt){
+  const s = SIM.ship, mode = $('mode').value, rate = +$('orbit').value;
+  if (mode === 'move') s.deg += rate * s.dir * dt;
+  else if (mode === 'weave'){ s.weaveT += dt; if (s.weaveT >= +$('weave').value){ s.weaveT = 0; s.dir = -s.dir; } s.deg += rate * s.dir * dt; }
+  const pk = SIM.pack;
+  if (pk.has){ const raw = deltaAngle(pk.shipDeg, s.deg) / dt; pk.shipTurn += (raw - pk.shipTurn) * (1 - Math.exp(-dt / CAT.pack.turnSmoothing)); }
+  pk.shipDeg = s.deg; pk.has = true; pk.spin += CAT.pack.holdSpin * dt;
+}
+/* WolfPack.Update */
+function stepPack(dt){
+  const pk = SIM.pack, rate = pk.alphas > 0 ? 1 + CAT.pack.alphaRateBonus : 1;
+  pk.timer -= dt * rate;
+  const busy = (pk.diver && !pk.diver.oneShot) || (pk.diver2 && !pk.diver2.oneShot);
+  if (busy || pk.timer > 0) return;
+  let next = null;
+  for (const w of pk.holders){ if (!w.oneShot && SIM.t - w.heldSince < CAT.pack.firstDiveDelay) continue; if (!next || w.heldSince < next.heldSince) next = w; }
+  if (!next) return;
+  pk.holders.splice(pk.holders.indexOf(next), 1); pk.diver = next;
+  const partner = role() === 'Flanker' && !next.oneShot ? pk.holders.find(w => !w.oneShot && SIM.t - w.heldSince >= CAT.pack.firstDiveDelay) : null;
+  if (partner){
+    pk.holders.splice(pk.holders.indexOf(partner), 1); pk.diver2 = partner;
+    beginFlank(next, 1); beginFlank(partner, -1); log('', 'Flankers paired');
+  } else if (next.state === 'Hold') startDive(next);
+  pk.timer = next.oneShot ? CAT.pack.scatterInterval : CAT.pack.diveInterval;
+}
+const role = () => ROLES[Math.round(P('move._role'))] || 'Pack';
+const slotAngle = w => { const pk = SIM.pack, idx = pk.holders.indexOf(w), n = Math.max(1, pk.holders.length); return pk.shipDeg + 180 + Math.max(0, idx) * 360 / n + pk.spin; };
+const predicted = () => SIM.pack.shipDeg + SIM.pack.shipTurn * P('move._leadSeconds');
+function beginFlank(w, side){ if (w.state !== 'Hold') return; w.state = 'Flank'; w.flankSide = side >= 0 ? 1 : -1; w.timer = P('move._flankSetup'); }
+function startDive(w){ w.state = 'Dive'; w.vel = v3(); w.age = 0; w.feinted = false; log('', `wolf ${w.i + 1} dives`); }
+function enterHold(w, holdZ, rejoined){
+  w.state = 'Hold'; if (w.pos.z > holdZ) w.pos.z = holdZ;
+  w.angle = Math.atan2(w.pos.y, w.pos.x) * R2D; w.radius = Math.hypot(w.pos.x, w.pos.y); w.angVel = 0; w.heldSince = SIM.t;
+  if (!SIM.pack.holders.includes(w)) SIM.pack.holders.push(w);
+  if (rejoined) log('', `wolf ${w.i + 1} rejoins`);
+}
+const diveSpeed = w => aggroSpeed(P('move._diveSpeedScale') * (role() === 'Alpha' && w.feinted ? P('move._feintSpeedScale') : 1));
+/** WolfMove.Steer / ChaserMove.Home: homing like the Homing shot. */
+function home(en, target, top, dt){
+  en.age += dt;
+  const to = sub(target, en.pos), dist = len(to); let speed = len(en.vel);
+  if (dist > 1e-4){
+    const aim = mul(to, 1 / dist); let heading = speed > 1e-4 ? mul(en.vel, 1 / speed) : aim;
+    heading = rotateTowards(heading, aim, (P('move._turnRate') + P('move._homingTightening') * en.age) * D2R * dt);
+    speed = moveTowards(speed, top, top / P('move._speedRamp') * dt);
+    en.vel = mul(heading, speed);
+  }
+  en.pos = add(en.pos, mul(en.vel, dt));
+}
+const laneTarget = (en, ship) => v3(ship.x, ship.y, Math.max(ship.z, en.pos.z - P('move._laneLead')));
+function stepWolf(w, dt){
+  const ap = approach(), holdZ = P('move._holdDistance'), r = role();
+  if (w.launch){ w.launch = false; startDive(w); }
+  switch (w.state){
+    case 'Arrive':
+      w.pos.z -= ap * dt;
+      if (w.pos.z <= holdZ && (w.provoked || shipInWidth(w.slotDeg, P('move._aggroWidth')))) enterHold(w, holdZ, false);
+      break;
+    case 'Hold':
+      follow(w, slotAngle(w), P('move._holdLag'), 360, dt);
+      w.radius = moveTowards(w.radius, R(), dt * 4);
+      w.pos = ringPoint(w.angle, moveTowards(w.pos.z, holdZ, ap * dt), w.radius);
+      break;
+    case 'Flank':
+      follow(w, predicted() + w.flankSide * P('move._flankAngle'), P('move._flankSetup') * 0.3, 720, dt);
+      w.pos = ringPoint(w.angle, moveTowards(w.pos.z, holdZ, ap * dt), w.radius);
+      w.timer -= dt; if (w.timer <= 0) startDive(w);
+      break;
+    case 'Dive': {
+      w.aim = ringPoint(predicted(), 0);
+      const ahead = w.pos.z;
+      if (r === 'Alpha' && !w.feinted && ahead <= Math.max(P('move._feintDepth'), P('move._lockDistance') + 0.5)){
+        w.state = 'Feint'; w.timer = P('move._feintPause'); w.vel = v3();
+        w.angle = Math.atan2(w.pos.y, w.pos.x) * R2D; w.radius = Math.hypot(w.pos.x, w.pos.y); w.angVel = 0;
+        log('', 'Alpha feints'); break;
+      }
+      if (ahead - P('move._lockDistance') <= 0){
+        w.state = 'Committed'; const pk = SIM.pack; if (pk.diver === w) pk.diver = null; if (pk.diver2 === w) pk.diver2 = null;
+        w.lock = { ...w.aim }; home(w, w.aim, diveSpeed(w), dt); break;
+      }
+      home(w, laneTarget(w, w.aim), diveSpeed(w), dt);
+      break;
+    }
+    case 'Feint':
+      follow(w, predicted(), 0.12, 540, dt);
+      w.radius = moveTowards(w.radius, R(), dt * 4);
+      w.pos = ringPoint(w.angle, w.pos.z, w.radius);
+      w.timer -= dt; if (w.timer <= 0){ w.feinted = true; w.age = 0; w.state = 'Dive'; }
+      break;
+    case 'Committed': {
+      if (w.pos.z > w.aim.z) home(w, w.aim, diveSpeed(w), dt);
+      else { if (w.vel.z > -ap) w.vel.z = -ap; w.pos = add(w.pos, mul(w.vel, dt)); }
+      const behindZ = camZ() - P('move._behindDistance');
+      if (!w.oneShot && w.pos.z <= behindZ){ w.pos.z = behindZ; w.state = 'Behind'; w.timer = P('move._behindSeconds'); w.lock = null; }
+      break;
+    }
+    case 'Behind':
+      w.timer -= dt;
+      if (w.timer <= 0){
+        w.returnDeg = predicted();
+        w.arcHalf = Math.max(8, Math.atan((P('type._hitRadius') + SHIP_HALF_WIDTH) / Math.max(0.01, R())) * R2D);
+        w.pos = ringPoint(w.returnDeg, w.pos.z);
+        const travel = (0 - w.pos.z) / Math.max(0.01, ownSpeed(P('move._returnSpeedScale')));
+        w.timer = Math.max(0, P('move._warnSeconds') - travel); w.state = 'Warned'; w.arcOn = true;
+        log('', `wolf ${w.i + 1} warned at ${Math.round(((w.returnDeg % 360) + 540) % 360 - 180)}°`);
+      }
+      break;
+    case 'Warned': w.timer -= dt; if (w.timer <= 0) w.state = 'Return'; break;
+    case 'Return':
+      w.pos.z += ownSpeed(P('move._returnSpeedScale')) * dt;
+      if (w.arcOn && w.pos.z > P('type._hitRadius')) w.arcOn = false;
+      if (w.pos.z >= holdZ){ w.angle = w.returnDeg; enterHold(w, holdZ, true); }
+      break;
+  }
+  w.face = ['Arrive', 'Hold', 'Flank', 'Dive', 'Feint'].includes(w.state);
+  w.staysBehind = !w.oneShot && ['Committed', 'Behind', 'Warned', 'Return'].includes(w.state);
+}
+function stepChaser(c, dt){
+  const ap = approach();
+  c.home.z -= ap * dt;   // the slot rides the wave (x, y stay the spawn point)
+  const homeDeg = Math.atan2(c.home.y, c.home.x) * R2D;
+  if (c.state === 'Locked'){
+    if (c.pos.z > c.lock.z) home(c, c.lock, aggroSpeed(P('move._chaseSpeedScale')), dt); else c.pos = add(c.pos, mul(c.vel, dt));
+    c.face = true; return;
+  }
+  const ship = shipPoint(), gap = Math.abs(ship.z - c.home.z), range = P('move._chaseRange'), width = P('move._aggroWidth'), margin = P('move._leaveMargin');
+  const inside = gap <= range && shipInWidth(homeDeg, width);
+  if (c.state === 'Home'){ if (inside){ c.state = 'Chasing'; c.pos = { ...c.home }; c.vel = v3(0, 0, -ap); c.age = 0; log('', `chaser ${c.i + 1} chases`); } }
+  else if (c.state === 'Chasing'){ if (!c.provoked && (gap > range + margin || !shipInWidth(homeDeg, width, margin))){ c.state = 'Returning'; log('', `chaser ${c.i + 1} returns`); } }
+  else if (c.state === 'Returning' && inside){ c.state = 'Chasing'; c.age = 0; }
+  if (c.state === 'Home'){ c.pos = { ...c.home }; c.face = false; return; }
+  c.face = true;
+  if (c.state === 'Chasing'){
+    if (c.pos.z - P('move._lockDistance') <= 0){ c.state = 'Locked'; c.lock = ship; log('', `chaser ${c.i + 1} locks`); home(c, c.lock, aggroSpeed(P('move._chaseSpeedScale')), dt); return; }
+    c.aim = laneTarget(c, ship);
+    home(c, c.aim, aggroSpeed(P('move._chaseSpeedScale')), dt); return;
+  }
+  // Returning: bow out round the ring back to the slot
+  const target = c.home, carry = v3(0, 0, -ap), top = ownSpeed(P('move._returnSpeedScale'));
+  const dist = len(sub(target, c.pos)), rel = sub(c.vel, carry); let speed = len(rel);
+  if (dist > 1e-4){
+    const fromDeg = Math.atan2(c.pos.y, c.pos.x) * R2D; let delta = deltaAngle(fromDeg, Math.atan2(target.y, target.x) * R2D);
+    if (Math.abs(delta) > 179) delta = (c.pos.x * c.vel.y - c.pos.y * c.vel.x) >= 0 ? 180 : -180;
+    const midR = (Math.hypot(c.pos.x, c.pos.y) + Math.hypot(target.x, target.y)) / 2 + Math.min(P('move._arcHeight') * Math.max(0, dist), P('move._maxArcOut'));
+    const control = ringPoint(fromDeg + delta / 2, (c.pos.z + target.z) / 2, midR);
+    const aim = (() => { const d = sub(control, c.pos), l = len(d) || 1; return mul(d, 1 / l); })();
+    let heading = speed > 1e-4 ? mul(rel, 1 / speed) : aim;
+    heading = rotateTowards(heading, aim, P('move._turnRate') * D2R * dt);
+    speed = moveTowards(speed, Math.min(top, dist * 3), top / P('move._speedRamp') * dt);
+    c.vel = add(carry, mul(heading, speed));
+  }
+  c.pos = add(c.pos, mul(c.vel, dt));
+  if (len(sub(c.pos, c.home)) <= P('move._settleDistance')){ c.state = 'Home'; c.vel = v3(); log('', `chaser ${c.i + 1} home`); }
+}
+function stepSpawner(s, dt){
+  follow(s, SIM.ship.deg + 180, P('move._orbitLag'), P('move._orbitRate'), dt);
+  if (s.state !== 'Hold') s.pos.z -= approach() * dt;
+  if (s.state === 'Approach' && s.pos.z <= P('move._holdDistance') && shipInWidth(s.slotDeg, P('move._aggroWidth'))){ s.state = 'Hold'; s.holdLeft = P('move._holdTime'); log('', 'spawner holds'); }
+  else if (s.state === 'Hold'){ s.holdLeft -= dt; if (s.holdLeft <= 0) s.state = 'Leave'; }
+  const p = ringPoint(s.angle, s.pos.z, s.radius); s.pos = p; s.face = true;
+}
+function stepStatic(en, dt){ en.pos.z -= approach() * dt; en.face = false; }
+function step(dt){
+  SIM.t += dt;
+  stepShip(dt);
+  if (entryOf(sel).sim === 'wolf') stepPack(dt);
+  for (const en of SIM.enemies){
+    if (!en.alive) continue;
+    en.prevZ = en.pos.z;
+    if (en.kind === 'wolf') stepWolf(en, dt); else if (en.kind === 'chaser') stepChaser(en, dt); else if (en.kind === 'spawner') stepSpawner(en, dt); else stepStatic(en, dt);
+    // Crossing the ship's depth: hit or miss
+    if ((en.prevZ > 0) !== (en.pos.z > 0)){
+      const ship = shipPoint(), d = Math.hypot(en.pos.x - ship.x, en.pos.y - ship.y), reach = P('type._hitRadius') + SHIP_HALF_WIDTH;
+      const hit = d <= reach;
+      SIM.marks.push({ p:v3(en.pos.x, en.pos.y, 0), hit, t:SIM.t });
+      log(hit ? 'hit' : 'miss', `${hit ? 'HIT' : 'miss'} — ${en.kind || 'enemy'} ${en.i + 1} passed ${d.toFixed(2)} u from the ship (contact ≤ ${reach.toFixed(2)})`);
+    }
+    if (en.pos.z < camZ() - DESPAWN_BEHIND && !en.staysBehind){ en.alive = false; if (SIM.pack.holders.includes(en)) SIM.pack.holders.splice(SIM.pack.holders.indexOf(en), 1); log('', `${en.kind || 'enemy'} ${en.i + 1} despawned`); }
+  }
+}
+
+/* ---------- drawing ---------- */
+function drawDyn(){
+  const g = V.dyn; while (g.children.length){ const c = g.children.pop(); c.geometry && c.geometry.dispose(); }
+  const R0 = R(), kind = entryOf(sel).sim;
+  const line = (pts, color, opacity = 1) => { const m = lineMat(color); m.opacity = opacity; g.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), m)); };
+  const zone = (deg, width, z0, z1, color) => {
+    if (width >= 360){ line(circlePts(R0, z0), color, 0.8); line(circlePts(R0, z1), color, 0.8); return; }
+    const a0 = deg - width / 2, a1 = deg + width / 2;
+    line(circlePts(R0, z0, a0, a1, 32), color, 0.9); line(circlePts(R0, z1, a0, a1, 32), color, 0.9);
+    for (const a of [a0, a1]){ const p = ringPoint(a, 0); line([tv(p.x, p.y, z0), tv(p.x, p.y, z1)], color, 0.9); }
+  };
+  if (kind){
+    const lockZ = kind === 'spawner' ? null : P('move._lockDistance');
+    if (lockZ != null) line(circlePts(R0, lockZ), 0x4fd6d0, 0.35);
+  }
+  for (const en of SIM.enemies){
+    if (!en.alive) continue;
+    if (kind === 'chaser' && en.state === 'Home') zone(Math.atan2(en.home.y, en.home.x) * R2D, P('move._aggroWidth'), en.home.z - P('move._chaseRange'), en.home.z + P('move._chaseRange'), 0xff9a3c);
+    if (kind === 'chaser' && en.state !== 'Home'){ line([tv(en.home.x, en.home.y, en.home.z), tv(en.pos.x, en.pos.y, en.pos.z)], 0x5f5874, 0.6); }
+    if (kind === 'wolf' && en.state === 'Arrive') zone(en.slotDeg, P('move._aggroWidth'), 0, P('move._holdDistance'), 0xff9a3c);
+    if (kind === 'spawner' && en.state === 'Approach') zone(en.slotDeg, P('move._aggroWidth'), 0, P('move._holdDistance'), 0xff9a3c);
+    const target = en.state === 'Locked' || en.state === 'Committed' ? (en.lock || en.aim) : (en.state === 'Dive' || en.state === 'Chasing') ? en.aim : null;
+    if (target) line([tv(en.pos.x, en.pos.y, en.pos.z), tv(target.x, target.y, target.z)], 0xff5d5d, 0.9);
+    if ((en.state === 'Locked' || en.state === 'Committed') && (en.lock || en.aim)){
+      const p = en.lock || en.aim, m = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), new THREE.MeshBasicMaterial({ color:0xff5d5d, wireframe:true })); m.position.copy(tv(p.x, p.y, p.z)); g.add(m);
+    }
+    if (en.arcOn && en.returnDeg != null){ const m = lineMat(0xff3030); const geo = new THREE.BufferGeometry().setFromPoints(circlePts(R0 + 0.05, 0, en.returnDeg - en.arcHalf, en.returnDeg + en.arcHalf, 24)); g.add(new THREE.Line(geo, m)); g.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(circlePts(R0 - 0.05, 0, en.returnDeg - en.arcHalf, en.returnDeg + en.arcHalf, 24)), m)); }
+  }
+  for (const mk of SIM.marks){
+    const age = SIM.t - mk.t; if (age > MARK_SECONDS) continue;
+    const m = new THREE.Mesh(new THREE.RingGeometry(0.15, 0.24, 20), new THREE.MeshBasicMaterial({ color:mk.hit ? 0xff3030 : 0x7ee07e, transparent:true, opacity:1 - age / MARK_SECONDS, side:THREE.DoubleSide }));
+    m.position.copy(tv(mk.p.x, mk.p.y, 0)); g.add(m);
+  }
+  SIM.marks = SIM.marks.filter(mk => SIM.t - mk.t <= MARK_SECONDS);
+}
+function draw(){
+  $('states').innerHTML = SIM.enemies.map(en => `<span class="st">${esc(entryOf(sel).label)} ${en.i + 1}: <b>${en.alive ? esc(en.state) : 'gone'}</b></span>`).join('') + `<span class="st">t <b>${SIM.t.toFixed(1)} s</b></span>`;
+  if (!V.ok) return;
+  const sp = shipPoint(); V.ship.position.copy(tv(sp.x, sp.y, 0));
+  V.ship.lookAt(tv(0, 0, 30)); // nose down the tube
+  for (const en of SIM.enemies){
+    if (!en.body) continue;
+    en.body.visible = en.alive;
+    if (!en.alive) continue;
+    en.body.position.copy(tv(en.pos.x, en.pos.y, en.pos.z));
+    const look = en.face ? tv(sp.x, sp.y, 0) : tv(en.pos.x, en.pos.y, en.pos.z - 10);
+    en.body.lookAt(look);
+  }
+  drawDyn();
+  if (V.controls && V.controls.enabled) V.controls.update();
+  V.renderer.render(V.scene, V.cam);
+}
+let last = 0;
+function frame(now){
+  const dt = Math.min(0.1, (now - (last || now)) / 1000); last = now;
+  if (SIM.running && CAT && sel){ SIM.acc += dt * SIM.scale; while (SIM.acc >= STEP){ step(STEP); SIM.acc -= STEP; } }
+  if (CAT && sel) draw();
+  requestAnimationFrame(frame);
+}
+function togglePlay(){ SIM.running = !SIM.running; $('play').textContent = SIM.running ? '❚❚ Pause' : '▶ Play'; $('play').classList.toggle('on', SIM.running); }
+function restartAndRender(){ restart(); }
+$('play').onclick = togglePlay; $('restart').onclick = restartAndRender;
+$('slow').onclick = () => { SIM.scale = SIM.scale === 1 ? 0.25 : 1; $('slow').classList.toggle('on', SIM.scale !== 1); };
+$('dir').onclick = () => { SIM.ship.dir = -SIM.ship.dir; $('dir').textContent = SIM.ship.dir > 0 ? '⟲' : '⟳'; };
+function bars(){
+  $('orbitV').textContent = $('orbit').value + '°/s'; $('weaveV').textContent = $('weave').value + ' s'; $('speedV').textContent = $('speed').value;
+  $('countV').textContent = $('count').value; $('atV').textContent = $('at').value + '°'; $('depthV').textContent = $('depth').value;
+  const m = $('mode').value; $('orbitL').style.display = m === 'still' ? 'none' : ''; $('dir').style.display = m === 'still' ? 'none' : ''; $('weaveL').style.display = m === 'weave' ? '' : 'none';
+}
+for (const id of ['orbit', 'weave', 'speed', 'mode']) $(id).addEventListener('input', bars);
+for (const id of ['count', 'at', 'depth']) $(id).addEventListener('input', () => { bars(); restart(); });
+
+/* ---------- start ---------- */
+let HUB_SHIP = null;
+window.addEventListener('message', function onInit(ev){
+  if (ev.source !== parent || !ev.data || ev.data.type !== 'enemies:init') return;
+  window.removeEventListener('message', onInit);
+  const H = ev.data;
+  CAT = H.catalog || (H.catalogs && H.catalogs['_catalogs/enemy_catalog.json']) || null;
+  data = JSON.parse(JSON.stringify(H.data || { version:1, enemies:[] }));
+  if (!Array.isArray(data.enemies)) data.enemies = [];
+  HUB_SHIP = H.ship || null;
+  if (!CAT || !CAT.enemies || !CAT.enemies.length){ $('status').textContent = 'No enemy catalog: export it from Unity (Tools ▸ Hamster ▸ Agent ▸ Content ▸ Export Enemy Catalog).'; return; }
+  $('status').textContent = `${CAT.enemies.length} enemies`;
+  $('speed').max = CAT.playerMaxSpeed; $('depth').max = Math.max(60, Math.ceil(CAT.spawnDistance)); $('depth').value = CAT.spawnDistance;
+  bars();
+  initView();
+  select((CAT.enemies.find(e => e.sim === 'wolf') || CAT.enemies[0]).id);
+  $('undo').disabled = $('redo').disabled = true;
+  requestAnimationFrame(frame);
+});
+parent.postMessage({ type:'enemies:ready' }, '*');
+</script>
+</body>
+</html>
