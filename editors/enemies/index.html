@@ -300,8 +300,11 @@ function initView(){
   const cam = new THREE.PerspectiveCamera(60, 1, 0.05, 300);
   const controls = THREE.OrbitControls ? new THREE.OrbitControls(cam, renderer.domElement) : null;
   if (controls){ controls.enabled = false; controls.target.set(0, 0, -12); }
-  scene.add(new THREE.HemisphereLight(0xcfd8ff, 0x201830, 1.0));
-  const sun = new THREE.DirectionalLight(0xffffff, 0.8); sun.position.set(3, 6, 8); scene.add(sun);
+  // Lighting: bright enough to read dark models (sky/ground fill, a key from the camera side, a back rim).
+  const LIGHT = { hemi:2.2, key:1.8, rim:0.9 };
+  scene.add(new THREE.HemisphereLight(0xdfe6ff, 0x3a3050, LIGHT.hemi));
+  const sun = new THREE.DirectionalLight(0xffffff, LIGHT.key); sun.position.set(3, 6, 8); scene.add(sun);
+  const rim = new THREE.DirectionalLight(0xc8ffd0, LIGHT.rim); rim.position.set(-4, -3, -10); scene.add(rim);
   Object.assign(V, { ok:true, renderer, scene, cam, controls, gameCam:true, dyn:new THREE.Group(), enemies:new Map() });
   scene.add(V.dyn);
   buildTube();
