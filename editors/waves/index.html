@@ -121,6 +121,23 @@ svg text{fill:var(--faint);font-size:8px;font-family:system-ui,sans-serif}
 #stampsvg text{font-size:.32px;fill:var(--faint)}
 #stamphint{color:var(--faint);font-size:11.5px}
 @media (prefers-reduced-motion:reduce){.star{display:none}#etoast{transition:opacity .2s}}
+/* pool timeline */
+.tl .tlsvg { width: 100%; height: auto; display: block; user-select: none; }
+.tlgrid { stroke: var(--line); stroke-width: 1; }
+.tlax { fill: var(--faint); font-size: 12px; }
+.tllab { fill: var(--dim); }
+.tlname { fill: var(--text); font-size: 13px; cursor: pointer; }
+.tlw { fill: var(--dim); font-size: 12px; }
+.tltrack { fill: var(--panel2); }
+.tlbar { cursor: grab; }
+.tlbar:hover { fill-opacity: 1; }
+.tlh { fill: transparent; cursor: ew-resize; }
+.tlh:hover { fill: rgba(255,255,255,.25); }
+.tlgap { fill: var(--red); fill-opacity: .12; }
+.tlcur { stroke: var(--gold); stroke-width: 1.5; stroke-dasharray: 4 3; pointer-events: none; }
+.tlread { font-size: 13px; color: var(--dim); margin-top: 6px; min-height: 2.6em; line-height: 1.5; }
+.tlread b { color: var(--text); }
+.tlwarn { color: var(--red); }
 </style>
 </head>
 <body>
@@ -1062,6 +1079,7 @@ function renderPools() {
     <div class="row"><label>No-repeat</label><input id="lnr" type="number" min="0" step="1" value="${l.noRepeat ?? 0}"><span class="hint">bundles before one can come back</span></div>
     <div class="row"><label>Enemy share</label><input id="lshare" type="number" min="0" max="1" step="0.05" value="${l.enemyShare ?? 0.5}"><label style="min-width:0">Max streak</label><input id="lstreak" type="number" min="1" step="1" value="${l.maxStreak ?? 2}"><span class="hint">chance the next wave is an enemy bundle; most waves of one kind in a row (one kind in the pool: ignored)</span></div>
     <div class="row"><span class="hint">${l.asset ? esc(l.asset.split('/').pop()) : 'new asset on import'}</span></div></div>
+    ${timelineCard()}
     ${entryCard(l, 'bundles', 'Bundles in the pool', 'Add bundle', '')}
     ${entryCard(l, 'approach', 'Approach (dodge-only)', 'Add approach bundle', 'Played in the level finale while the gun is locked: rocks and pickups only. Empty = the fallback pool\'s approach list.')}`;
   $('lcon').onchange = e => { const v = e.target.value; if (data.pools.some(x => x !== l && x.constellation === v)) { e.target.value = l.constellation; return; } edit(() => { l.constellation = v; }); };
@@ -1074,6 +1092,7 @@ function renderPools() {
   f.querySelectorAll('[data-rf]').forEach(s => s.onchange = () => edit(() => setRange(l[at(s)][ix(s)], s.dataset.rf, +s.value)));
   f.querySelectorAll('[data-del]').forEach(x => x.onclick = () => edit(() => { l[at(x)].splice(ix(x), 1); tidyApproach(l); }));
   f.querySelectorAll('[data-ladd]').forEach(x => x.onclick = () => { if (!data.bundles.length) return; const k = x.dataset.ladd; edit(() => { l[k] = l[k] || []; l[k].push({ bundle: data.bundles[0].id, weight: 1 }); }); });
+  drawTimeline(l);
 }
 /** One of a pool's bundle lists (bundles or approach) as an editable table. */
 function entryCard(l, key, title, addLabel, hint) {
@@ -1106,6 +1125,138 @@ function rangeGaps(list) {
 function inPool(l, id) { return (l.bundles || []).some(e => e.bundle === id) || (l.approach || []).some(e => e.bundle === id); }
 /** Drops an empty approach list, so pools without one keep the file's old shape. */
 function tidyApproach(l) { if (l.approach && !l.approach.length) delete l.approach; }
+
+// ---------- pool timeline: pick chance over the phase, with draggable From/Until bars ----------
+const TL = { W: 1000, padL: 170, padR: 14, areaH: 130, rowH: 24, gap: 18, snap: 0.05, fineSnap: 0.01, steps: 120 };
+const TL_ROCK = ['#6d8fd6', '#4fd6d0', '#9a8cff', '#5fa8a0', '#8fb0ff', '#7aa7c7', '#b48cff', '#3fb8af'];
+const TL_ENEMY = ['#ff5d5d', '#ff9a3c', '#e0607e', '#ffb347', '#ff7f6a', '#d9534f'];
+const TL_SPOIL = ['#f5c542', '#e6d27a', '#ffd966'];
+let tlDrag = null;
+/** The kind of an entry's bundle ('rocks', 'enemies', 'spoils'), or null when the bundle is missing. */
+function tlKind(e) { const b = data.bundles.find(x => x.id === e.bundle); return b ? (b.kind || 'rocks') : null; }
+/** True when the entry can roll at phase progress t (as the game reads from/until). */
+function tlCovers(e, t) { const [a, b] = rangeOf(e); return t >= a - 1e-9 && t <= b + 1e-9; }
+/**
+ * Each entry's chance to be picked at phase progress t, the way PhaseDifficultyService rolls: rocks or enemies first
+ * (the pool's enemy share; one kind in range = always that kind), then a weighted pick within the kind. Spoils roll on
+ * their own (the rest after a bundle). Streaks and no-repeat are left out. Returns { p: [...], ignored, spoilsIgnored }.
+ */
+function tlChances(l, t) {
+  const list = l.bundles || [], p = list.map(() => 0);
+  const usable = list.map((e, k) => ({ e, k, kind: tlKind(e) })).filter(x => x.kind && x.e.weight > 0);
+  let waves = usable.filter(x => x.kind !== 'spoils' && tlCovers(x.e, t)), ignored = false;
+  if (!waves.length) { waves = usable.filter(x => x.kind !== 'spoils'); ignored = waves.length > 0; }  // the game ignores ranges then
+  const rocks = waves.filter(x => x.kind === 'rocks'), en = waves.filter(x => x.kind === 'enemies');
+  const share = !en.length ? 0 : !rocks.length ? 1 : (l.enemyShare ?? 0.5);
+  const sum = xs => xs.reduce((s, x) => s + x.e.weight, 0);
+  const sr = sum(rocks), se = sum(en);
+  for (const x of rocks) p[x.k] = (1 - share) * x.e.weight / sr;
+  for (const x of en) p[x.k] = share * x.e.weight / se;
+  let sp = usable.filter(x => x.kind === 'spoils' && tlCovers(x.e, t)), spoilsIgnored = false;
+  if (!sp.length) { sp = usable.filter(x => x.kind === 'spoils'); spoilsIgnored = sp.length > 0; }
+  const ss = sum(sp);
+  for (const x of sp) p[x.k] = x.e.weight / ss;
+  return { p, ignored, spoilsIgnored };
+}
+/** A colour per entry: cool for rocks, warm for enemies, gold for spoils. */
+function tlColours(l) {
+  const n = { rocks: 0, enemies: 0, spoils: 0 };
+  return (l.bundles || []).map(e => { const k = tlKind(e); if (k === 'enemies') return TL_ENEMY[n.enemies++ % TL_ENEMY.length]; if (k === 'spoils') return TL_SPOIL[n.spoils++ % TL_SPOIL.length]; if (k === 'rocks') return TL_ROCK[n.rocks++ % TL_ROCK.length]; return '#555'; });
+}
+/** The timeline card's markup (filled by drawTimeline). */
+function timelineCard() {
+  return `<div class="card tl"><h2>Timeline</h2><p class="hint">Chance each bundle is the next wave across the phase (0 = start, 1 = boss), from the weights, ranges and enemy share; streaks and no-repeat left out. Drag a bar's ends to set From and Until, drag its middle to move it (snaps to ${TL.snap}; hold Shift for ${TL.fineSnap}). Double-click a name to open the bundle.</p><div id="ltl"></div><div class="tlread" id="ltlread">Hover the chart to read the chances.</div></div>`;
+}
+/** Draws (or redraws) the timeline of pool l into #ltl and wires its drag and hover. */
+function drawTimeline(l) {
+  const host = $('ltl'); if (!host) return;
+  const list = l.bundles || [], col = tlColours(l), plotW = TL.W - TL.padL - TL.padR;
+  const X = t => TL.padL + t * plotW, top = 8, rowsTop = top + TL.areaH + TL.gap;
+  const H = rowsTop + list.length * TL.rowH + 26;
+  let s = '';
+  // grid and axis
+  for (let t = 0; t <= 1.0001; t += 0.1) s += `<line x1="${X(t)}" y1="${top}" x2="${X(t)}" y2="${H - 22}" class="tlgrid"/><text x="${X(t)}" y="${H - 6}" class="tlax" text-anchor="middle">${+t.toFixed(1)}</text>`;
+  // coverage gaps (waves): the game ignores ranges there
+  const waveList = list.filter(e => tlKind(e) !== 'spoils');
+  for (const [a, b] of rangeGaps(waveList)) s += `<rect x="${X(a)}" y="${top}" width="${Math.max(2, X(b) - X(a))}" height="${H - 22 - top}" class="tlgap"><title>No wave bundle covers ${+a.toFixed(2)}–${+b.toFixed(2)}: the game ignores ranges there</title></rect>`;
+  // stacked area of wave chances (rocks first, then enemies)
+  const order = list.map((e, k) => k).filter(k => tlKind(list[k]) && tlKind(list[k]) !== 'spoils').sort((a, b) => (tlKind(list[a]) === 'enemies') - (tlKind(list[b]) === 'enemies'));
+  const samples = []; for (let i = 0; i <= TL.steps; i++) samples.push(tlChances(l, i / TL.steps).p);
+  const Y = v => top + TL.areaH * (1 - v);
+  let base = samples.map(() => 0);
+  for (const k of order) {
+    const up = base.map((b0, i) => b0 + samples[i][k]);
+    if (up.some((v, i) => v - base[i] > 1e-6)) {
+      const fwd = up.map((v, i) => `${X(i / TL.steps).toFixed(1)},${Y(v).toFixed(1)}`), back = base.map((v, i) => `${X(i / TL.steps).toFixed(1)},${Y(v).toFixed(1)}`).reverse();
+      s += `<polygon points="${fwd.concat(back).join(' ')}" fill="${col[k]}" fill-opacity=".55" stroke="${col[k]}" stroke-width="1"><title>${esc(bundleName(list[k]))}</title></polygon>`;
+    }
+    base = up;
+  }
+  s += `<text x="${TL.padL - 8}" y="${top + 10}" class="tlax" text-anchor="end">100%</text><text x="${TL.padL - 8}" y="${top + TL.areaH}" class="tlax" text-anchor="end">0%</text><text x="${TL.padL - 8}" y="${top + TL.areaH / 2 + 4}" class="tlax tllab" text-anchor="end">next wave</text>`;
+  // one bar per entry
+  list.forEach((e, k) => {
+    const [a, b] = rangeOf(e), y = rowsTop + k * TL.rowH, kind = tlKind(e);
+    s += `<text x="${TL.padL - 8}" y="${y + 16}" class="tlname" text-anchor="end" data-open="${k}">${esc(bundleName(e))}<tspan class="tlw"> ×${e.weight}${kind === 'spoils' ? ' · spoils' : ''}</tspan></text>`;
+    s += `<rect x="${X(0)}" y="${y + 4}" width="${plotW}" height="${TL.rowH - 8}" class="tltrack"/>`;
+    s += `<rect x="${X(a)}" y="${y + 4}" width="${Math.max(3, X(b) - X(a))}" height="${TL.rowH - 8}" rx="4" fill="${col[k]}" fill-opacity="${e.weight > 0 ? .85 : .25}" class="tlbar" data-k="${k}" data-m="move"><title>${esc(bundleName(e))}: ${+a.toFixed(2)}–${+b.toFixed(2)}</title></rect>`;
+    s += `<rect x="${X(a) - 5}" y="${y + 2}" width="10" height="${TL.rowH - 4}" class="tlh" data-k="${k}" data-m="from"/><rect x="${X(b) - 5}" y="${y + 2}" width="10" height="${TL.rowH - 4}" class="tlh" data-k="${k}" data-m="until"/>`;
+    s += `<text x="${Math.min(X(b) + 8, TL.W - TL.padR - 50)}" y="${y + 16}" class="tlax">${+a.toFixed(2)}–${+b.toFixed(2)}</text>`;
+  });
+  s += `<line id="ltlcur" x1="0" y1="${top}" x2="0" y2="${H - 22}" class="tlcur" visibility="hidden"/>`;
+  host.innerHTML = `<svg viewBox="0 0 ${TL.W} ${H}" class="tlsvg">${s}</svg>`;
+  const svg = host.firstChild;
+  svg.querySelectorAll('[data-open]').forEach(n => n.ondblclick = () => { const i = data.bundles.findIndex(b => b.id === list[+n.dataset.open].bundle); if (i >= 0) go('bundles', i); });
+  svg.querySelectorAll('[data-m]').forEach(n => n.onpointerdown = ev => {
+    ev.preventDefault(); const k = +n.dataset.k, e = list[k];
+    tlDrag = { l, k, mode: n.dataset.m, t0: tlT(ev), range: rangeOf(e), orig: { from: e.from, until: e.until } };
+    window.addEventListener('pointermove', tlMove); window.addEventListener('pointerup', tlUp);
+  });
+  svg.onpointermove = ev => { if (!tlDrag) tlRead(l, tlT(ev), svg); };
+  svg.onpointerleave = () => { if (!tlDrag) { const c = svg.querySelector('#ltlcur'); if (c) c.setAttribute('visibility', 'hidden'); } };
+}
+/** Phase progress (0–1, unclamped) under the pointer, read from the timeline's current SVG. */
+function tlT(ev) {
+  const svg = $('ltl') && $('ltl').firstChild; if (!svg) return 0;
+  const pt = svg.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY;
+  return (pt.matrixTransform(svg.getScreenCTM().inverse()).x - TL.padL) / (TL.W - TL.padL - TL.padR);
+}
+/** While dragging a bar: snap, write the live range and redraw the timeline (the table updates on release). */
+function tlMove(ev) {
+  if (!tlDrag) return;
+  const d = tlDrag, e = (d.l.bundles || [])[d.k]; if (!e) return;
+  const step = ev.shiftKey ? TL.fineSnap : TL.snap, sn = v => Math.round(v / step) * step, dt = tlT(ev) - d.t0;
+  let [a, b] = d.range;
+  if (d.mode === 'move') { const len = b - a; a = Math.min(1 - len, Math.max(0, sn(a + dt))); b = a + len; }
+  else if (d.mode === 'from') a = Math.min(b, Math.max(0, sn(a + dt)));
+  else b = Math.max(a, Math.min(1, sn(b + dt)));
+  d.now = [+a.toFixed(3), +b.toFixed(3)];
+  setRange(e, 'from', d.now[0]); setRange(e, 'until', d.now[1]);
+  drawTimeline(d.l);
+}
+/** Drag released: put the entry back, then apply the new range as one undoable edit. */
+function tlUp() {
+  window.removeEventListener('pointermove', tlMove); window.removeEventListener('pointerup', tlUp);
+  const d = tlDrag; tlDrag = null; if (!d) return;
+  const e = (d.l.bundles || [])[d.k]; if (!e) return;
+  if (d.orig.from === undefined) delete e.from; else e.from = d.orig.from;
+  if (d.orig.until === undefined) delete e.until; else e.until = d.orig.until;
+  if (!d.now || (d.now[0] === d.range[0] && d.now[1] === d.range[1])) { drawTimeline(d.l); return; }
+  edit(() => { setRange(e, 'from', d.now[0]); setRange(e, 'until', d.now[1]); });
+}
+/** The hover readout: the cursor line and the chances at phase progress t. */
+function tlRead(l, t, svg) {
+  const c = svg.querySelector('#ltlcur'), out = $('ltlread');
+  if (t < 0 || t > 1) { c.setAttribute('visibility', 'hidden'); return; }
+  const x = TL.padL + t * (TL.W - TL.padL - TL.padR); c.setAttribute('x1', x); c.setAttribute('x2', x); c.setAttribute('visibility', 'visible');
+  const r = tlChances(l, t), list = l.bundles || [], col = tlColours(l);
+  const parts = list.map((e, k) => ({ e, k, p: r.p[k], kind: tlKind(e) })).filter(x => x.p > 0 && x.kind !== 'spoils').sort((a, b) => b.p - a.p)
+    .map(x => `<span style="color:${col[x.k]}">${esc(bundleName(x.e))} ${Math.round(x.p * 100)}%</span>`);
+  const sp = list.map((e, k) => ({ e, k, p: r.p[k], kind: tlKind(e) })).filter(x => x.p > 0 && x.kind === 'spoils').sort((a, b) => b.p - a.p)
+    .map(x => `<span style="color:${col[x.k]}">${esc(bundleName(x.e))} ${Math.round(x.p * 100)}%</span>`);
+  out.innerHTML = `<b>At ${t.toFixed(2)}</b> ${parts.join(' · ') || '<i>no wave bundle</i>'}${r.ignored ? ' <span class="tlwarn">(nothing in range: ranges ignored)</span>' : ''}${sp.length ? `<br><b>Rest</b> ${sp.join(' · ')}` : ''}`;
+}
+/** An entry's bundle name (or its id when missing). */
+function bundleName(e) { const b = data.bundles.find(x => x.id === e.bundle); return b ? b.name : e.bundle + ' (missing)'; }
 /** True when a bundle's patterns hold an enemy piece. */
 function hasEnemies(b) { return (b.entries || []).some(e => { const p = data.patterns.find(x => x.id === e.pattern); return p && p.pieces.some(q => groupOf(q.kind) === 'Enemy'); }); }
 
