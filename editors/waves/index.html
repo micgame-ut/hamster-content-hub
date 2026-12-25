@@ -60,6 +60,10 @@ main>section:last-child{border-right:0}
 #estimate svg{flex:1;height:24px;min-width:80px}
 #play.on{background:var(--gold);color:#1a1405;border-color:var(--gold)}
 #shipspeed{width:110px;vertical-align:middle}
+#gunpanel{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:6px 10px;background:#0f0d18;border:1px solid var(--line);border-radius:10px;font-size:12px;color:var(--muted)}
+#gunpanel.hidden{display:none}
+#gunpanel input[type=number]{width:54px}
+#g_info{flex-basis:100%;color:var(--faint);font-size:11px}
 #playinfo{position:absolute;bottom:8px;left:10px;font-size:11px;color:var(--gold);pointer-events:none;letter-spacing:.04em}
 #striphost{height:150px;flex:none;background:#0f0d18;border:1px solid var(--line);border-radius:10px;position:relative}
 .vtitle{position:absolute;top:6px;left:10px;font-size:11px;color:var(--faint);pointer-events:none;text-transform:uppercase;letter-spacing:.06em}
@@ -180,6 +184,21 @@ svg text{fill:var(--faint);font-size:8px;font-family:system-ui,sans-serif}
       <span class="sep"></span>
       <button id="play" title="Play the pattern at game speed, looping (Space)">▶ Play</button>
       <label title="The player's speed: pieces approach at base + speed × multiplier, as in the game">Ship speed <input id="shipspeed" type="range" min="0" max="100" step="1" value="50"> <span id="shipval">50</span></label>
+      <button id="gunbtn" title="Gun and rock health the fairness check uses (live, never saved)">Gun ▾</button>
+    </div>
+    <div id="gunpanel" class="hidden">
+      <label title="Shot type">Shot <select id="g_shot"></select></label>
+      <label title="Player level: rock health grows with it">Level <input id="g_level" type="number" min="1" step="1"></label>
+      <label title="Damage per projectile (Fire Power stat)">Power <input id="g_firePower" type="number" min="0.1" step="any"></label>
+      <label title="Volleys per second before the shot type and approach speed scale it (Fire Rate stat)">Rate <input id="g_fireRate" type="number" min="0.1" step="any"></label>
+      <label title="Projectile speed, units per second (Shot Speed stat)">Shot speed <input id="g_shotSpeed" type="number" min="1" step="any"></label>
+      <label title="Basic rock hit points (SpawnableTemplate)">Basic HP <input id="g_basic" type="number" min="0.1" step="any"></label>
+      <label title="Armoured and Bonus rock hit points (SpawnableTemplate)">Armoured HP <input id="g_armoured" type="number" min="0.1" step="any"></label>
+      <label title="Rock health growth per player level, compounding (0.15 = +15%)">HP / level <input id="g_perLevel" type="number" min="0" step="any"></label>
+      <label title="Extra health multiplier on every rock (the phase difficulty tier)">HP × <input id="g_hpScale" type="number" min="0.1" step="any"></label>
+      <button id="g_reset" title="Back to the game's values">Reset</button>
+      <button id="g_copy" title="Copy these values as text, to set them in Unity">Copy values</button>
+      <span id="g_info"></span>
     </div>
     <div id="polarwrap"><div class="vtitle">Down the tunnel · near outside, far inside · 0° right, 90° top</div><svg id="polar" viewBox="-115 -115 230 230"></svg><div id="playinfo"></div></div>
     <div id="estimate" title="How long this pattern takes at the chosen ship speed, and how many pieces arrive per quarter second"></div>
@@ -255,9 +274,9 @@ const FAIR_ORBIT_SPEED = 90;                       // degrees per second the shi
 const FAIR_SLICE = 0.1;                            // depth units per checked slice
 const FAIR_CELL = 0.5;                             // degrees per ring cell
 const FAIR_COLOR = '#ff4d4d';                      // bands and rings at depths that fail
-const FAIR_SMASH = ['linear-armoured', 'reflector']; // Armoured rocks: smashed by flying into them, so they never block
-const FAIR_SHOOT = ['linear', 'bonus'];            // Basic and gold rocks: a gap one of these closes is a shoot gate
+const FAIR_NO_SHOOT = ['reflector'];               // rocks that bounce shots back: never shot down
 const FAIR_SHOT_BACK = 3, FAIR_SHOT_TRIES = 6;     // shoot gates: how far in front (depth) a rock may be, nearest rocks tried
+const FAIR_GOLD = '#f5c542';                       // dashed outline on rocks the check has to shoot down
 const STAMP_ROWS = 8, SHIP_WIDTH = 0.9;            // stamp grid: default depth shown; the ship's width (units) for the cursor ring
 const STAMP_SNAPS = [0.25, 0.5, 1, 0];             // stamp grid snap choices (units round the orbit and in depth; 0 = off)
 // The hub's sandboxed frame has no origin, so storage throws there: remember the view only where storage works.
@@ -341,9 +360,58 @@ function markArc(cells, angle, half) {
   const n = Math.ceil(half / FAIR_CELL), c = cellOf(angle);
   for (let k = -n; k <= n; k++) cells[(c + k + FAIR_CELLS * 2) % FAIR_CELLS] = 1;
 }
-/** Pieces that block the ship: rocks, except Wave rocks (they swing sideways, so their lane moves) and Armoured rocks
- *  (the ship smashes through them: "smash the Armoured gate", Waves decision 2026-12-21). */
-const blocksShip = q => groupOf(q.kind) === 'Rock' && q.kind !== 'wave' && !FAIR_SMASH.includes(q.kind);
+/** The gun and rock health the fairness check uses: live values from the Gun panel, session only (never saved). They
+ *  start from the catalog's game values (Unity's wave piece catalog export: player stat set, shot types, SpawnableTemplate). */
+let gun = null;
+function gunDefaults() {
+  const g = cat.gun || {}, h = cat.rockHealth || {};
+  return { shot: g.shot || 'narrow', firePower: g.firePower ?? 1, fireRate: g.fireRate ?? 1.5, shotSpeed: g.shotSpeed ?? 8,
+    basic: h.basic ?? 2, armoured: h.armoured ?? 5, perLevel: h.perLevel ?? 0.15, level: 1, hpScale: 1 };
+}
+/** The chosen shot type's multipliers (catalog gun.shots). */
+const shotTypeOf = () => ((cat.gun || {}).shots || []).find(t => t.id === gun.shot) || { id: gun.shot, count: 1, spread: 0, damage: 1, rate: 1, speed: 1, lifetime: 1.5 };
+/** A rock piece's type, HP × Level tag and smash speed (catalog rock block). */
+const rockOf = q => (kindOf(q.kind) || {}).rock || { type: 'Basic', levelTag: false, smashSpeed: 5 };
+/** Pieces that block the ship: rocks, except Wave rocks (they swing sideways, so their lane moves) and Armoured or Bonus
+ *  rocks when the preview's ship speed reaches their smash speed ("smash the Armoured gate", Waves decision 2026-12-21). */
+const blocksShip = q => { if (groupOf(q.kind) !== 'Rock' || q.kind === 'wave') return false; const r = rockOf(q); return r.type === 'Basic' || shipSpeed < r.smashSpeed; };
+/** A rock's shot health, as AsteroidBehavior.MaxHitPoints works it out: Basic or Armoured hit points (Bonus uses Armoured),
+ *  times the level scaling, times the level again for "HP × Level" rocks, times the panel's HP ×. */
+function rockHp(q) {
+  const r = rockOf(q), lv = Math.max(1, Math.round(gun.level)), m = Math.pow(1 + Math.max(0, gun.perLevel), lv - 1);
+  return (r.type === 'Basic' ? gun.basic : gun.armoured) * m * (r.levelTag ? lv : 1) * gun.hpScale;
+}
+/** The gun's numbers at the preview's ship speed: damage per volley on one rock of angular width angW (Wide pellets that
+ *  miss don't count), volleys per second (fire rate follows the approach speed, Weapons decision 2026-12-15), shot speed
+ *  and how far ahead a volley can still meet a rock (shot speed + approach speed, times the shot's lifetime). */
+function gunNow(angW = 0) {
+  const S = shotTypeOf(), A = approach(), v = gun.shotSpeed * S.speed;
+  const hits = (S.count || 1) > 1 && S.spread > 0 ? Math.min(S.count, Math.max(1, Math.round(S.count * angW / S.spread))) : (S.count || 1);
+  return { S, A, v, hits, dmg: gun.firePower * S.damage * hits, rate: gun.fireRate * S.rate * A / (cat.approachSpeed ?? 6), reach: Math.min(spawnDist(), (v + A) * S.lifetime) };
+}
+/** Can the gun break this rock before it reaches the ship? Firing starts when volleys can reach it, or when the gun is
+ *  free (busyUntil, a ship depth); every volley must land while the rock is still beyond its touch distance.
+ *  Returns { ok, need, fit, from, to, lateFrom, lateTo }: volleys needed and volleys that land in time, and the ship
+ *  depths the gun fires between when it opens fire as early (from, to) or as late (lateFrom, lateTo) as it can. */
+function shotPlan(q, busyUntil = -Infinity) {
+  if (FAIR_NO_SHOOT.includes(q.kind)) return { ok: false, need: Infinity, fit: 0, from: q.depth, to: q.depth };
+  const zs = zScale(), G = gunNow(footOf(q) / orbit() * 180 / Math.PI);
+  const need = Math.max(1, Math.ceil(rockHp(q) / Math.max(1e-6, G.dmg) - 1e-9));
+  const safe = (footOf(q) / 2 + FAIR_SHIP_RADIUS) * (G.v + G.A) / G.v;   // fire distance whose volley lands at the touch distance
+  const from = Math.max(q.depth - G.reach / zs, busyUntil);
+  const room = (q.depth - from) * zs - safe;                            // world units the rock travels while volleys still land in time
+  const fit = room < 0 ? 0 : Math.floor(room / G.A * G.rate) + 1;
+  const span = need / G.rate * G.A / zs;                                // depth the ship travels while the needed volleys go out
+  const late = q.depth - (safe + (need - 1) * G.A / G.rate) / zs;       // the last depth firing can start and still break it in time
+  return { ok: fit >= need, need, fit, from: r2(from), to: r2(from + span), lateFrom: r2(late), lateTo: r2(late + span) };
+}
+/** True when the ship can be lined up under a rock (its angle, give or take the rock's half width) where the gun starts
+ *  and stops firing, opening fire either as early or as late as it can, given where the ship could be (a fairLanes result). */
+function linedUp(q, plan, L) {
+  const aim = new Uint8Array(FAIR_CELLS); markArc(aim, q.angle, footOf(q) / 2 / orbit() * 180 / Math.PI);
+  const under = d => { const mask = L.could[Math.round((d - L.d0) / FAIR_SLICE)]; return !mask || aim.some((v, c) => v && mask[c]); };
+  return (under(plan.lateFrom) && under(plan.lateTo)) || (under(plan.from) && under(plan.to));
+}
 /** The pattern cut into FAIR_SLICE-deep slices across its rocks' depth: { d0, cells:[Uint8Array] }, where
  *  cells[s][c] = 1 means the ship's centre would touch a rock in ring cell c at depth d0 + s × FAIR_SLICE.
  *  Rocks are spheres, so they block less near the front and back of their depth. */
@@ -418,12 +486,12 @@ function pickupReached(q, L) {
   const touch = new Uint8Array(FAIR_CELLS); markArc(touch, q.angle, half);
   return touch.some((v, c) => v && mask[c]);
 }
-/** Basic or gold rocks from back depth units in front of a depth to just behind it, nearest first, at most FAIR_SHOT_TRIES. */
-const shootable = (rocks, d, back) => rocks.filter(q => FAIR_SHOOT.includes(q.kind) && q.depth >= d - back && q.depth <= d + 0.5)
+/** Rocks that can be shot, from back depth units in front of a depth to just behind it, nearest first, at most FAIR_SHOT_TRIES. */
+const shootable = (rocks, d, back) => rocks.filter(q => !FAIR_NO_SHOOT.includes(q.kind) && q.depth >= d - back && q.depth <= d + 0.5)
   .sort((x, y) => Math.abs(x.depth - d) - Math.abs(y.depth - d)).slice(0, FAIR_SHOT_TRIES);
-/** Basic or gold rocks anywhere in front of a pickup, closest in angle first, at most FAIR_SHOT_TRIES: the rock that
+/** Rocks that can be shot anywhere in front of a pickup, closest in angle first, at most FAIR_SHOT_TRIES: the rock that
  *  closes the way to a pickup can be a gate far in front of it. */
-const inFrontOf = (rocks, pick) => rocks.filter(q => FAIR_SHOOT.includes(q.kind) && q.depth <= pick.depth + 0.5)
+const inFrontOf = (rocks, pick) => rocks.filter(q => !FAIR_NO_SHOOT.includes(q.kind) && q.depth <= pick.depth + 0.5)
   .sort((x, y) => Math.abs(wrap(x.angle - pick.angle)) - Math.abs(wrap(y.angle - pick.angle)) || y.depth - x.depth).slice(0, FAIR_SHOT_TRIES);
 /** True when the lanes near depth d are fine with these rocks: no dead end or wall within a slice or two of it. Runs the
  *  whole pattern, because where the ship can be at d depends on everything in front of it. */
@@ -431,65 +499,81 @@ function clearNear(rocks, d) {
   const L = fairLanes(rocks), hits = ([a, b]) => b >= d - 0.25 && a <= d + 0.25;
   return !L.unreachable.some(hits) && !L.noLane.some(hits);
 }
-/** Shoot gates ("shoot the lone Basic rock out of a gap", Waves decision 2026-12-21): a wall with no lane, a lane the ship
- *  can't reach in time or a pickup it can't reach counts as fine when shooting one Basic or gold rock opens it. Problems are
- *  taken one at a time, front first. Returns the rocks still in the way, the shots taken as [[pieceIndex, depth]] and the
- *  final fairLanes result. */
+/** Shooting through ("shoot the lone Basic rock out of a gap", Waves decision 2026-12-21): a wall with no lane, a lane
+ *  the ship can't reach in time or a pickup it can't reach counts as fine when the gun can break one rock that opens it
+ *  in time (shotPlan) with the ship lined up under it (linedUp). Problems are taken front first, one rock each; the gun
+ *  fires at one rock at a time, so a later rock waits for the gun. Returns the rocks still in the way, the shots taken
+ *  ([[pieceIndex, depth, volleys]]), the shots that would open a problem but don't fit ([[pieceIndex, depth, need, fit]])
+ *  and the final fairLanes result. */
 function shootGates(p) {
-  let rocks = p.pieces.filter(blocksShip); const shots = [], tried = new Set();
-  const shoot = (q, d) => { rocks = rocks.filter(x => x !== q); shots.push([p.pieces.indexOf(q), r2(d)]); };
+  let rocks = p.pieces.filter(blocksShip); const shots = [], short = [], busy = [], tried = new Set();
+  const planFor = q => { const n = shotPlan(q); const until = Math.max(-Infinity, ...busy.filter(b => b.from < n.to && b.to > n.from).map(b => b.to)); return until > n.from ? shotPlan(q, until) : n; };
+  const shoot = (q, d, plan) => { rocks = rocks.filter(x => x !== q); busy.push(plan); shots.push([p.pieces.indexOf(q), r2(d), plan.need]); };
+  // Of the rocks that would open a problem, shoot the first that fits; else remember the closest miss for the warning.
+  const tryShots = (opens, d, Lwithout) => {
+    let miss = null;
+    for (const q of opens) {
+      const plan = planFor(q), L = Lwithout(q);
+      if (plan.ok && linedUp(q, plan, L)) { shoot(q, d, plan); return true; }
+      if (!miss || plan.fit / plan.need > miss[3] / miss[2]) miss = [p.pieces.indexOf(q), r2(d), plan.need, plan.fit];
+    }
+    if (miss) short.push(miss);
+    return false;
+  };
   for (let guard = 0; guard < 64; guard++) {
     const L = fairLanes(rocks);
     const wall = L.noLane.find(([a]) => !tried.has('w' + a));
     if (wall) {
       const [a, b] = wall; tried.add('w' + a);
-      // Rocks whose removal opens the wall; prefer one whose gap also leads on (no dead end soon after the wall).
-      const opens = rocks.filter(q => FAIR_SHOOT.includes(q.kind) && Math.abs(q.depth - (a + b) / 2) <= (footOf(q) / 2 + FAIR_SHIP_RADIUS) / zScale() + (b - a) / 2
+      // Rocks whose removal opens the wall; those whose gap also leads on (no dead end soon after) come first.
+      const opens = rocks.filter(q => !FAIR_NO_SHOOT.includes(q.kind) && Math.abs(q.depth - (a + b) / 2) <= (footOf(q) / 2 + FAIR_SHIP_RADIUS) / zScale() + (b - a) / 2
         && lanesFrom(rocks.filter(x => x !== q), a, b));
-      const leadsOn = q => !fairLanes(rocks.filter(x => x !== q)).unreachable.some(([u]) => u >= a && u <= b + FAIR_SHOT_BACK);
-      const hit = opens.length > 1 ? opens.find(leadsOn) || opens[0] : opens[0];
-      if (hit) shoot(hit, (a + b) / 2);
+      const cache = new Map(), without = q => cache.get(q) || (cache.set(q, fairLanes(rocks.filter(x => x !== q))), cache.get(q));
+      const leadsOn = q => !without(q).unreachable.some(([u]) => u >= a && u <= b + FAIR_SHOT_BACK);
+      tryShots(opens.length > 1 ? [...opens.filter(leadsOn), ...opens.filter(q => !leadsOn(q))] : opens, (a + b) / 2, without);
       continue;
     }
     const dead = L.unreachable.find(([a]) => !tried.has('u' + a));
     if (dead) {
       const d = dead[0]; tried.add('u' + d);
-      const hit = shootable(rocks, d, FAIR_SHOT_BACK).find(q => clearNear(rocks.filter(x => x !== q), d));
-      if (hit) shoot(hit, d);
+      const without = q => fairLanes(rocks.filter(x => x !== q));
+      tryShots(shootable(rocks, d, FAIR_SHOT_BACK).filter(q => clearNear(rocks.filter(x => x !== q), d)), d, without);
       continue;
     }
     const pick = p.pieces.find((q, i) => groupOf(q.kind) === 'Pickup' && !tried.has('p' + i) && !pickupReached(q, L));
     if (pick) {
       tried.add('p' + p.pieces.indexOf(pick));
-      const hit = inFrontOf(rocks, pick).find(q => pickupReached(pick, fairLanes(rocks.filter(x => x !== q))));
-      if (hit) shoot(hit, pick.depth);
+      const without = q => fairLanes(rocks.filter(x => x !== q));
+      tryShots(inFrontOf(rocks, pick).filter(q => pickupReached(pick, without(q))), pick.depth, without);
       continue;
     }
-    return { rocks, shots, L };
+    return { rocks, shots, short, L };
   }
-  return { rocks, shots, L: fairLanes(rocks) };
+  return { rocks, shots, short, L: fairLanes(rocks) };
 }
 /** Approach bundles (gun locked) that play this pattern, by name. */
 const approachBundlesOf = p => [...new Set(data.pools.flatMap(l => (l.approach || []).map(e => data.bundles.find(b => b.id === e.bundle)))
   .filter(b => b && (b.entries || []).some(e => e.pattern === p.id)).map(b => b.name))];
-/** The full fairness result for a pattern, cached until its pieces or the ship speed change:
- *  { noLane, unreachable: depth ranges; pickups: [[pieceIndex, why]]; shots: [[pieceIndex, depth]] (shoot gates) }. */
+/** The full fairness result for a pattern, cached until its pieces, the ship speed or the Gun panel change:
+ *  { noLane, unreachable: depth ranges; pickups: [[pieceIndex, why]]; shots: [[pieceIndex, depth, volleys]] (rocks shot
+ *  down); short: [[pieceIndex, depth, need, fit]] (shots that would open a problem but don't fit in time) }. */
 const fairCache = new WeakMap();
 function fairness(p) {
-  const key = shipSpeed + JSON.stringify(p.pieces), hit = fairCache.get(p);
+  const key = shipSpeed + JSON.stringify(gun) + JSON.stringify(p.pieces), hit = fairCache.get(p);
   if (hit && (hit.key === key || (drag && drag.moved))) return hit.res;   // while a drag is moving pieces: the last result, re-checked on drop
-  const { shots, L } = shootGates(p), R = orbit(), pickups = [];
+  const { shots, short, L } = shootGates(p), R = orbit(), pickups = [];
   p.pieces.forEach((q, i) => {
     if (groupOf(q.kind) !== 'Pickup') return;
     if (blockedHalf(q.radius ?? R, R, footOf(q) / 2 + FAIR_SHIP_RADIUS) <= 0) pickups.push([i, 'too far off the orbit to touch']);
     else if (!pickupReached(q, L)) pickups.push([i, 'covered by rocks or out of reach']);
   });
-  const res = { noLane: L.noLane, unreachable: L.unreachable, pickups, shots };
+  const res = { noLane: L.noLane, unreachable: L.unreachable, pickups, shots, short };
   fairCache.set(p, { key, res });
   return res;
 }
-/** Pieces drawn with the red outline: overlapping pieces and pickups that fail the fairness check. */
-function flagged(p) { const s = overlaps(p); for (const [i] of fairness(p).pickups) s.add(i); return s; }
+/** Pieces drawn with the red outline: overlapping pieces and pickups that fail the fairness check. Its .shots holds the
+ *  rocks the check shoots down (dashed gold outline). */
+function flagged(p) { const s = overlaps(p), fr = fairness(p); for (const [i] of fr.pickups) s.add(i); s.shots = new Set(fr.shots.map(x => x[0])); return s; }
 /** Depth ranges as text: "4.2–4.6, 9.1", at most three, then "+N more". */
 const depthRangesText = list => list.slice(0, 3).map(([a, b]) => a === b ? `${a}` : `${a}–${b}`).join(', ') + (list.length > 3 ? ` +${list.length - 3} more` : '');
 
@@ -677,7 +761,8 @@ function renderPolar() {
   if (box && box.view === 'polar') svg.append(el('rect', { ...boxRect(), fill: '#f5c54211', stroke: '#f5c542', 'stroke-width': .5 }));
 }
 /** Outline of a piece: white when selected, red when it overlaps another, dark otherwise. */
-const pieceStroke = (i, ov) => sel.has(i) ? { stroke: '#fff', 'stroke-width': 1.4 } : ov.has(i) ? { stroke: OVERLAP_COLOR, 'stroke-width': 1.2 } : { stroke: '#0009', 'stroke-width': .6 };
+const pieceStroke = (i, ov) => sel.has(i) ? { stroke: '#fff', 'stroke-width': 1.4 } : ov.has(i) ? { stroke: OVERLAP_COLOR, 'stroke-width': 1.2 }
+  : ov.shots && ov.shots.has(i) ? { stroke: FAIR_GOLD, 'stroke-width': 1.2, 'stroke-dasharray': '2 1.5' } : { stroke: '#0009', 'stroke-width': .6 };
 /** The polar view in Camera mode: the game camera's picture as the front layer reaches the player, far pieces first. */
 function renderCamera() {
   const svg = $('polar'); svg.replaceChildren();
@@ -1168,6 +1253,8 @@ function problems() {
       const fr = fairness(p);
       if (fr.noLane.length) out.push(['warn', `${p.name}: no safe lane at depth ${depthRangesText(fr.noLane)}`, () => go('patterns', i, undefined, fr.noLane[0][0])]);
       if (fr.unreachable.length) out.push(['warn', `${p.name}: lane not reachable in time at depth ${depthRangesText(fr.unreachable)} (ship speed ${shipSpeed})`, () => go('patterns', i, undefined, fr.unreachable[0][0])]);
+      const gunTag = () => `level ${gun.level}, ${shotTypeOf().id}, ship speed ${shipSpeed}`;
+      for (const [j, d, need, fit] of fr.short.slice(0, 3)) { const q = p.pieces[j], k = kindOf(q.kind); out.push(['warn', `${p.name}: shooting ${q.name || `${k ? k.label : q.kind} ${j + 1}`} at depth ${d} needs ${need === Infinity ? 'a shot that bounces' : need + ' volley' + (need > 1 ? 's' : '')}, time for ${fit} (${gunTag()})`, () => go('patterns', i, j)]); }
       const locked = fr.shots.length ? approachBundlesOf(p) : [];
       if (locked.length) out.push(['warn', `${p.name}: needs a shot at depth ${fr.shots.slice(0, 3).map(x => x[1]).join(', ')} but plays in approach bundle ${locked.join(', ')} (gun locked)`, () => go('patterns', i, fr.shots[0][0])]);
       for (const [j, why] of fr.pickups) { const q = p.pieces[j], k = kindOf(q.kind); out.push(['warn', `${p.name}: ${q.name || `${k ? k.label : q.kind} ${j + 1}`} ${why}`, () => go('patterns', i, j)]); }
@@ -1726,6 +1813,7 @@ window.addEventListener('message', ev => {
   savedNew = new Set(data.patterns.filter(p => !p.asset).map(p => p.id)); // already on the branch
   placeKind = shape.kind = (cat.pieces[0] || {}).id || 'linear';
   $('shipspeed').max = cat.playerMaxSpeed ?? 100; if (play) togglePlay(false);
+  gun = gunDefaults(); renderGun();
   fitView(); $('status').textContent = 'Loaded'; renderAll();
 });
 document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { setTab(b.dataset.tab); renderAll(); });
@@ -1735,7 +1823,38 @@ $('play').onclick = () => togglePlay();
 function setViewMode(m) { viewMode = m; stored.set('waves.viewMode', m); $('vchart').classList.toggle('on', m === 'chart'); $('vcam').classList.toggle('on', m === 'camera'); box = null; drag = null; if (data && cat) renderPolar(); }
 $('vchart').onclick = () => setViewMode('chart'); $('vcam').onclick = () => setViewMode('camera');
 setViewMode(viewMode);
-$('shipspeed').oninput = e => { shipSpeed = +e.target.value; $('shipval').textContent = shipSpeed; if (data && tab === 'patterns') { renderEstimate(); renderPolar(); renderStrip(); } };
+// ---------- gun panel (fairness tuning; session only) ----------
+const GUN_FIELDS = ['level', 'firePower', 'fireRate', 'shotSpeed', 'basic', 'armoured', 'perLevel', 'hpScale'];
+/** Fills the Gun panel from the live values and shows what they mean at the preview's ship speed. */
+function renderGun() {
+  if (!gun) return;
+  const shots = (cat.gun || {}).shots || [];
+  $('g_shot').innerHTML = shots.map(t => `<option value="${esc(t.id)}"${t.id === gun.shot ? ' selected' : ''}>${esc(t.id[0].toUpperCase() + t.id.slice(1))}</option>`).join('') || `<option>${esc(gun.shot)}</option>`;
+  for (const k of GUN_FIELDS) if (document.activeElement !== $('g_' + k)) $('g_' + k).value = gun[k];
+  renderGunInfo();
+}
+/** One line: damage, volleys per second and reach now, and what a Basic and an Armoured rock take at this level. */
+function renderGunInfo() {
+  if (!gun) return;
+  const G = gunNow(footOf({ kind: 'linear' }) / orbit() * 180 / Math.PI), lv = Math.max(1, Math.round(gun.level)), m = Math.pow(1 + gun.perLevel, lv - 1) * gun.hpScale;
+  const vol = hp => Math.ceil(hp / G.dmg - 1e-9);
+  $('g_info').textContent = `At ship speed ${shipSpeed}: ${r2(G.dmg)} damage × ${r2(G.rate)} volleys/s, reach ${r2(G.reach)} u · level ${lv}: Basic rock ${r2(gun.basic * m)} HP = ${vol(gun.basic * m)} volleys, Armoured/Bonus ${r2(gun.armoured * m)} HP = ${vol(gun.armoured * m)} · values are live and never saved`;
+}
+/** Re-checks the open pattern while a value changes; the whole Checks list when the change is done. */
+function gunChanged(all) { renderGunInfo(); if (data && tab === 'patterns') { renderPolar(); renderStrip(); if (all) renderChecks(); } }
+$('gunbtn').onclick = () => { $('gunpanel').classList.toggle('hidden'); $('gunbtn').classList.toggle('on', !$('gunpanel').classList.contains('hidden')); };
+$('g_shot').onchange = e => { gun.shot = e.target.value; gunChanged(true); };
+for (const k of GUN_FIELDS) {
+  $('g_' + k).oninput = e => { const v = +e.target.value; if (e.target.value === '' || !isFinite(v)) return; gun[k] = k === 'level' ? Math.max(1, Math.round(v)) : Math.max(k === 'perLevel' ? 0 : 0.01, v); gunChanged(false); };
+  $('g_' + k).onchange = () => { renderGun(); gunChanged(true); };
+}
+$('g_reset').onclick = () => { gun = gunDefaults(); renderGun(); gunChanged(true); };
+$('g_copy').onclick = async () => {
+  const text = `Fairness tuning: shot ${gun.shot}, Fire Power ${gun.firePower}, Fire Rate ${gun.fireRate}, Shot Speed ${gun.shotSpeed}, Basic HP ${gun.basic}, Armoured HP ${gun.armoured}, HP per level ${gun.perLevel}, HP × ${gun.hpScale} (checked at level ${gun.level})`;
+  try { await navigator.clipboard.writeText(text); $('g_info').textContent = 'Copied: ' + text; }
+  catch { $('g_info').textContent = text; }   // sandboxed frame: no clipboard, so show it to copy by hand
+};
+$('shipspeed').oninput = e => { shipSpeed = +e.target.value; $('shipval').textContent = shipSpeed; renderGunInfo(); if (data && tab === 'patterns') { renderEstimate(); renderPolar(); renderStrip(); } };
 $('shipspeed').onchange = () => { if (data && tab === 'patterns') renderChecks(); };   // every pattern is re-checked: only on release
 $('vmin').onchange = $('vmax').onchange = () => { const a = +$('vmin').value, b = +$('vmax').value; if (b > a) view = { dmin: a, dmax: b }; renderAll(); };
 $('vrings').onchange = () => { rings = Math.max(2, Math.round(+$('vrings').value || 6)); stored.set('waves.rings', String(rings)); view = { dmin: view.dmin, dmax: r2(view.dmin + rings) }; renderAll(); };
