@@ -174,6 +174,26 @@ body.nocheck #listTop .chip.on::before{content:none}
 .modal>div{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;max-width:640px;width:100%;max-height:85vh;overflow:auto}
 .modal textarea{min-height:240px;font-family:ui-monospace,Consolas,monospace;font-size:12px}
 #help p{margin:0 0 8px}
+#pools>div{max-width:none;width:100%;height:100%;max-height:none;display:flex;flex-direction:column}
+#pHead{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+#pHead h2{margin:0}
+#pCols{flex:1;display:flex;gap:10px;overflow:auto;padding-bottom:6px}
+.pcol{flex:0 0 190px;background:var(--panel2);border:1px solid var(--line);border-radius:8px;display:flex;flex-direction:column;max-height:100%}
+.pcol.con{border-color:#3d3560}
+.pcol.over{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold) inset}
+.pcol h3{margin:0;padding:8px 10px;display:flex;justify-content:space-between;border-bottom:1px solid var(--line)}
+.pcol h3 .n{color:var(--faint)}
+.pcards{flex:1;overflow:auto;padding:6px;display:flex;flex-direction:column;gap:5px;min-height:40px}
+.pcard{display:flex;align-items:center;gap:6px;background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--kc);border-radius:5px;padding:4px 4px 4px 7px;cursor:grab;text-align:left;width:100%}
+.pcard:hover{border-color:var(--dim);border-left-color:var(--kc)}
+.pcard .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pcard .tr{font-size:10px;color:var(--gold)}
+.pcard.dim{opacity:.45}
+.pcard .x{padding:0 5px;font-size:11px;border:none;background:none;color:var(--faint)}
+.pcard .x:hover{color:var(--red)}
+.pcard.land{animation:pland var(--drop) ease-out}
+@keyframes pland{from{transform:scale(1.12);background:#3a3150}to{transform:none}}
+.pcol select{margin:6px;width:auto}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -186,6 +206,7 @@ body.nocheck #listTop .chip.on::before{content:none}
   <button id="undoBtn" title="Undo (Ctrl+Z)">Undo</button>
   <button id="redoBtn" title="Redo (Ctrl+Y)">Redo</button>
   <button id="addBtn">+ New</button>
+  <button id="poolsBtn" title="Every pool as a column of item cards: drag a card onto a column to add it, × to take it out">Pools</button>
   <button id="weightsBtn" title="Per-constellation item weighting: which tags show up more often where">Weights</button>
   <button id="helpBtn">How it works</button>
   </header>
@@ -236,6 +257,10 @@ body.nocheck #listTop .chip.on::before{content:none}
   <div id="wRules"></div>
   <p><button id="wAdd">Add rule</button> <button id="wClose">Close</button></p>
 </div></div>
+<div class="modal" id="pools"><div>
+  <div id="pHead"><h2>Pool board</h2><span class="note">Source pools, then constellations from the route plan. A star in a constellation with a pool draws only from it. Drag a card onto a column to add it there (it stays where it was too); × takes it out; click a card to edit it.</span><span class="sp" style="flex:1"></span><button id="pClose">Close</button></div>
+  <div id="pCols"></div>
+</div></div>
 <div class="modal" id="help"><div>
   <h2>How it works</h2>
   <p><b>Edit</b> items on the right; every change shows in the hub's Changes panel, and Undo / Redo cover the last 50 edits. Ids never change when you rename, so Unity keeps matching the same asset.</p>
@@ -280,6 +305,8 @@ const KINDS = [
 const KIND = Object.fromEntries(KINDS.map(k => [k.k, k]));
 const POOLS = [['LevelUp','Level-up'],['Planet','Planet'],['WarpGate','Warp gate'],['WarpRings','Warp rings'],['Boss','Boss'],['Shop','Shop'],['Placed','Placed'],['Start','Start']];
 const POOL_L = Object.fromEntries(POOLS);
+const POOL_SOURCES = ['LevelUp','Planet','Start','WarpGate','WarpRings','Boss','Shop','Placed']; // Pool board: source columns, in order
+const POOL_CARD_DROP_MS = 180;                                                                     // Pool board: card settle after a drop
 const STATUSES = [['Idea','Idea'],['Port','Port'],['InGame','In game'],['Keep','Keep'],['Cut','Cut']];
 const STATUS_L = Object.fromEntries(STATUSES);
 const SLOTS = ['None','Nose','Wings','Rear','Top','Gun'];
@@ -301,14 +328,14 @@ const statName = id => (STAT[id] && STAT[id].name) || id;
 const round = (v, d = 2) => +(+v).toFixed(d);
 function toast(t){ const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
 function blankItem(kind){
-  return { id:'', name:'', kind, effect:'', perLevel:'', pools:[], tier: kind === 'StatLevelUp' || kind === 'ItemLevelUp' ? '' : 'Standard', charge: kind === 'Active' ? 2 : 0,
+  return { id:'', name:'', kind, effect:'', perLevel:'', pools:[], constellations:[], tier: kind === 'StatLevelUp' || kind === 'ItemLevelUp' ? '' : 'Standard', charge: kind === 'Active' ? 2 : 0,
     stats:[], levelStats:[], tags:[], visual:{ slot:'None', shape:'', color:'#e8e2d0', boltMark:'None', look:'' }, behaviourId:'', status:'Idea', notes:'', asset:'', art:'' };
 }
 function normalize(it){
   const b = blankItem(it.kind || 'Item');
   const o = Object.assign(b, it);
   o.visual = Object.assign(blankItem('Item').visual, it.visual || {});
-  for (const k of ['pools','tags','stats','levelStats']) if (!Array.isArray(o[k])) o[k] = [];
+  for (const k of ['pools','constellations','tags','stats','levelStats']) if (!Array.isArray(o[k])) o[k] = [];
   return o;
 }
 
@@ -399,10 +426,12 @@ function validate(it){
 }
 function exportItem(it){
   const s = r => ({ stat:r.stat, kind:r.kind, value:+r.value });
-  return { id:it.id, name:it.name, kind:it.kind, effect:it.effect, perLevel:it.perLevel, pools:it.pools.slice(), tier:it.tier, charge:it.charge | 0,
+  const out = { id:it.id, name:it.name, kind:it.kind, effect:it.effect, perLevel:it.perLevel, pools:it.pools.slice(), tier:it.tier, charge:it.charge | 0,
     stats:it.stats.map(s), levelStats:it.levelStats.map(s), tags:it.tags.slice(),
     visual:{ slot:it.visual.slot, shape:it.visual.shape, color:it.visual.color, boltMark:it.visual.boltMark, look:it.visual.look || '' },
     behaviourId:it.behaviourId, status:it.status, notes:it.notes, asset:it.asset || '', art:it.art || '' };
+  if (it.constellations.length) { const o = {}; for (const [k, v] of Object.entries(out)) { o[k] = v; if (k === 'pools') o.constellations = it.constellations.slice(); } return o; }
+  return out;
 }
 /** StatEffect.ValueAt: Flat and PercentAdd scale with the count, PercentMult compounds. */
 const valueAt = (r, n) => n <= 0 ? 0 : r.kind === 'PercentMult' ? Math.pow(1 + +r.value, n) - 1 : +r.value * n;
@@ -573,6 +602,8 @@ function renderEditor(){
   }
   if (it.kind !== 'StatLevelUp') h += field('Per item level', '<input type="text" data-f="perLevel" value="' + esc(it.perLevel) + '">');
   h += '<h3>Pools</h3><div class="chips">' + POOLS.map(([k, l]) => '<button class="chip' + (it.pools.includes(k) ? ' on' : '') + '" data-pool="' + k + '">' + l + '</button>').join('') + '</div>';
+  const cons = constellationNames();
+  h += '<h3>Constellations</h3><div class="chips">' + (cons.map(c => '<button class="chip' + (hasCon(it, c) ? ' on' : '') + '" data-con="' + esc(c) + '" title="Stars in ' + esc(c) + ' draw only from its list">' + esc(c) + '</button>').join('') || '<span class="note">No constellations in the route plan yet.</span>') + '</div>';
   h += '<div class="two" style="margin-top:8px">' + field('Tier', '<select data-f="tier">' + opt([['', '—'], 'Standard', 'Rare'], it.tier) + '</select>') +
     (it.kind === 'Active' ? field('Charge (wave clears)', '<input type="number" min="1" max="12" step="1" data-f="charge" value="' + esc(it.charge) + '">') : '<div></div>') + '</div>';
   if (it.kind === 'ShotType'){
@@ -940,6 +971,45 @@ function renderWeights(){
 }
 /** After a weighting edit: redraw the panel and the card, and send it to the hub. */
 function weightsChanged(){ renderWeights(); renderCard(); save(); }
+/** True when the item lists the constellation (case ignored, as the game compares aliases). */
+function hasCon(it, c){ return it.constellations.some(x => x.toLowerCase() === String(c).toLowerCase()); }
+/** Constellations to offer: the route plan's, then any items already list that the plan lacks. */
+function constellationNames(){
+  const out = planAliases.slice();
+  for (const it of items) for (const c of it.constellations) if (!out.some(a => a.toLowerCase() === c.toLowerCase())) out.push(c);
+  return out;
+}
+/** Board columns: every source pool, then every constellation. */
+function poolColumns(){
+  return POOL_SOURCES.map(k => ({ key:'p:' + k, label:POOL_L[k] || k, con:false, has: it => it.pools.includes(k) }))
+    .concat(constellationNames().map(c => ({ key:'c:' + c, label:'✦ ' + c, con:true, has: it => hasCon(it, c) })));
+}
+/** Draws the Pool board: one column of compact item cards per pool, an add list under each. */
+function renderPools(landed){
+  $('#pCols').innerHTML = poolColumns().map(col => {
+    const inCol = items.filter(col.has), rest = items.filter(it => !col.has(it));
+    return '<div class="pcol' + (col.con ? ' con' : '') + '" data-col="' + esc(col.key) + '"><h3><span>' + esc(col.label) + '</span><span class="n">' + inCol.length + '</span></h3>' +
+      '<div class="pcards">' + inCol.map(it => {
+        const kd = KIND[it.kind] || { c:'#9a93ad' }, dim = it.status === 'Idea' || it.status === 'Cut';
+        return '<div class="pcard' + (dim ? ' dim' : '') + (landed && landed.id === it.id && landed.col === col.key ? ' land' : '') + '" draggable="true" data-id="' + esc(it.id) + '" style="--kc:' + kd.c + ';--drop:' + POOL_CARD_DROP_MS + 'ms" title="' + esc((kd.l || it.kind) + (dim ? ' · ' + (STATUS_L[it.status] || it.status) : '') + (it.effect ? ' — ' + it.effect : '')) + '">' +
+          '<span class="nm">' + esc(it.name || it.id) + '</span>' + (it.tier ? '<span class="tr">' + esc(it.tier === 'Rare' ? 'R' : 'S') + '</span>' : '') +
+          '<button class="x" data-out="' + esc(it.id) + '" title="Take it out of this pool">✕</button></div>';
+      }).join('') + '</div>' +
+      '<select data-addto="' + esc(col.key) + '"><option value="">+ Add…</option>' + rest.map(it => '<option value="' + esc(it.id) + '">' + esc(it.name || it.id) + '</option>').join('') + '</select></div>';
+  }).join('');
+}
+/** Puts an item in or out of a board column (a source pool or a constellation) as one undo step. */
+function setInPool(id, colKey, on){
+  const it = items.find(i => i.id === id); if (!it) return;
+  const name = colKey.slice(2), isCon = colKey.startsWith('c:');
+  const has = isCon ? hasCon(it, name) : it.pools.includes(name);
+  if (has === !!on) return;
+  commit(() => {
+    if (isCon) it.constellations = on ? it.constellations.concat(name) : it.constellations.filter(x => x.toLowerCase() !== name.toLowerCase());
+    else it.pools = on ? it.pools.concat(name) : it.pools.filter(x => x !== name);
+  });
+  renderPools(on ? { id, col:colKey } : null);
+}
 function renderCard(){
   const c = $('#icard'), it = items.find(i => i.id === sel);
   if (!it){ c.innerHTML = '<p class="note">No item selected.</p>'; return; }
@@ -954,7 +1024,7 @@ function renderCard(){
     '<div class="band"><span>' + esc(kd.l) + '</span><span class="tier">' + esc(it.tier || '') + '</span></div>' +
     (art || '<div class="emb">' + emb + '</div>') + '<h1>' + esc(it.name || '(no name)') + '</h1>' +
     (it.effect ? '<p class="eff">' + esc(it.effect) + '</p>' : '') + (lines ? '<div class="sl">' + lines + '</div>' : '') +
-    '<div class="tags">' + it.pools.map(p => '<span class="pool">' + esc(POOL_L[p] || p) + '</span>').join('') + it.tags.map(g => '<span>#' + esc(g) + '</span>').join('') + weightNotes(it) + '</div>' +
+    '<div class="tags">' + it.pools.map(p => '<span class="pool">' + esc(POOL_L[p] || p) + '</span>').join('') + it.constellations.map(c => '<span class="pool" title="Drawn by ' + esc(c) + ' stars">✦ ' + esc(c) + '</span>').join('') + it.tags.map(g => '<span>#' + esc(g) + '</span>').join('') + weightNotes(it) + '</div>' +
     (it.status === 'Idea' || it.status === 'Cut' ? '<div class="stamp ' + it.status + '">' + esc(STATUS_L[it.status]) + '</div>' : '');
 }
 /** Hover tilt toward the cursor with a glare spot, a springy return and a slow idle sway (one loop for all cards). */
@@ -1110,6 +1180,7 @@ function render(how){
   if (how !== 'soft'){ renderFilters(); renderEditor(); }
   renderList(); renderBench(); syncView(); renderCard();
   $('#undoBtn').disabled = !undoStack.length; $('#redoBtn').disabled = !redoStack.length;
+  if ($('#pools').style.display === 'grid') renderPools(); // undo and redo redraw the board too
 }
 
 /* ---------- events ---------- */
@@ -1160,6 +1231,7 @@ ed.addEventListener('click', e => {
   else if (t.id === 'artPick') $('#artFile').click();
   else if (t.id === 'artDel') commit(() => { it.art = ''; });
   else if (t.id === 'copyId'){ if (navigator.clipboard) navigator.clipboard.writeText(it.id).then(() => toast('id copied'), () => toast(it.id)); }
+  else if (t.dataset.con) commit(() => { const c = t.dataset.con; it.constellations = hasCon(it, c) ? it.constellations.filter(x => x.toLowerCase() !== c.toLowerCase()) : it.constellations.concat(c); });
   else if (t.dataset.pool) commit(() => { const p = t.dataset.pool; it.pools = it.pools.includes(p) ? it.pools.filter(x => x !== p) : it.pools.concat(p); });
   else if (t.dataset.sadd) commit(() => it[t.dataset.sadd].push({ stat:(STATS[0] || {}).id || '', kind:'Flat', value:0 }));
   else if (t.dataset.sdel) commit(() => it[t.dataset.sdel].splice(+t.dataset.i, 1));
@@ -1233,8 +1305,21 @@ $('#wRules').addEventListener('change', e => {
   if (el.dataset.wmul !== undefined) { const v = +el.value; w.multiplier = isFinite(v) && v > 0 ? v : 1; }
   weightsChanged();
 });
-window.addEventListener('message', e => { if (e.source === parent && e.data && e.data.type === 'forge:context') { planAliases = aliasesFrom(e.data.context); if ($('#weights').style.display === 'grid') renderWeights(); } });
+window.addEventListener('message', e => { if (e.source === parent && e.data && e.data.type === 'forge:context') { planAliases = aliasesFrom(e.data.context); if ($('#weights').style.display === 'grid') renderWeights(); if ($('#pools').style.display === 'grid') renderPools(); if (items.length) render('all'); } });
 $('#helpClose').addEventListener('click', () => $('#help').style.display = 'none');
+$('#poolsBtn').addEventListener('click', () => { renderPools(); $('#pools').style.display = 'grid'; });
+$('#pClose').addEventListener('click', () => $('#pools').style.display = 'none');
+$('#pCols').addEventListener('click', e => {
+  const x = e.target.closest('[data-out]');
+  if (x) { setInPool(x.dataset.out, x.closest('[data-col]').dataset.col, false); return; }
+  const c = e.target.closest('.pcard'); if (!c) return;
+  sel = c.dataset.id; mode = 'item'; $('#pools').style.display = 'none'; save(); render('all');
+});
+$('#pCols').addEventListener('change', e => { const s = e.target.closest('[data-addto]'); if (s && s.value) setInPool(s.value, s.dataset.addto, true); });
+$('#pCols').addEventListener('dragstart', e => { const c = e.target.closest('.pcard'); if (c) { e.dataTransfer.setData('text/plain', c.dataset.id); e.dataTransfer.effectAllowed = 'copy'; } });
+$('#pCols').addEventListener('dragover', e => { const col = e.target.closest('.pcol'); if (!col) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; document.querySelectorAll('.pcol.over').forEach(o => o !== col && o.classList.remove('over')); col.classList.add('over'); });
+$('#pCols').addEventListener('dragleave', e => { const col = e.target.closest('.pcol'); if (col && !col.contains(e.relatedTarget)) col.classList.remove('over'); });
+$('#pCols').addEventListener('drop', e => { const col = e.target.closest('.pcol'); if (!col) return; e.preventDefault(); col.classList.remove('over'); const id = e.dataTransfer.getData('text/plain'); if (id) setInPool(id, col.dataset.col, true); });
 $('#addBtn').addEventListener('click', () => { $('#addKinds').innerHTML = KINDS.map(k => '<button data-kind="' + k.k + '" style="border-color:' + k.c + '">' + esc(k.l) + '</button>').join(''); $('#addModal').style.display = 'grid'; });
 $('#addKinds').addEventListener('click', e => { const b = e.target.closest('[data-kind]'); if (!b) return; $('#addModal').style.display = 'none'; addItem(b.dataset.kind); });
 $('#addClose').addEventListener('click', () => $('#addModal').style.display = 'none');
