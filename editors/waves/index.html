@@ -401,7 +401,7 @@ function shotPlan(q, busyUntil = -Infinity) {
   const from = Math.max(q.depth - G.reach / zs, busyUntil);
   const room = (q.depth - from) * zs - safe;                            // world units the rock travels while volleys still land in time
   const fit = room < 0 ? 0 : Math.floor(room / G.A * G.rate) + 1;
-  const span = need / G.rate * G.A / zs;                                // depth the ship travels while the needed volleys go out
+  const span = (need - 1) / G.rate * G.A / zs;                          // depth the ship travels from the first volley to the last
   const late = q.depth - (safe + (need - 1) * G.A / G.rate) / zs;       // the last depth firing can start and still break it in time
   return { ok: fit >= need, need, fit, from: r2(from), to: r2(from + span), lateFrom: r2(late), lateTo: r2(late + span) };
 }
@@ -455,13 +455,21 @@ function lanesFrom(rocks, a, b) {
   const { d0, cells } = fairSlices(near);
   return cells.every((blocked, s) => { const d = r2(d0 + s * FAIR_SLICE); return d < a || d > b || laneOf(blocked).includes(1); });
 }
-function fairLanes(rocks) {
+/** The cells where the ship could be at a depth, from a fairLanes result (undefined outside its slices). */
+const maskAt = (L, d) => L.could[Math.round((d - L.d0) / FAIR_SLICE)];
+/** With win = { from, to, start }, only the slices from depth from to to are run (rocks near them only), starting from
+ *  the start mask (where the ship could be at from, taken from a full pass); a quick local re-check. */
+function fairLanes(rocks, win) {
+  if (win) rocks = rocks.filter(q => { const k = (footOf(q) / 2 + FAIR_SHIP_RADIUS) / zScale(); return q.depth + k >= win.from && q.depth - k <= win.to; });
   const { d0, cells } = fairSlices(rocks), N = FAIR_CELLS;
   const dt = FAIR_SLICE * zScale() / approach();               // seconds between slices at the preview's ship speed
   const noLane = [], unreachable = [], could = [];
   let here = null, budget = 0;                                  // here: cells the ship could be in at the last slice
+  if (win && win.start && cells.length && d0 <= win.from + FAIR_SLICE * 1.5) here = win.start;
   cells.forEach((blocked, s) => {
-    const lane = laneOf(blocked), depth = r2(d0 + s * FAIR_SLICE);
+    const depth = r2(d0 + s * FAIR_SLICE);
+    if (win && (depth < win.from - 1e-6 || depth > win.to + 1e-6)) { could.push(undefined); return; }
+    const lane = laneOf(blocked);
     if (!lane.includes(1)) { addRange(noLane, depth); here = null; could.push(lane); return; }
     if (!here) { here = lane; could.push(here); return; }      // first slice, or right after a problem: start fresh
     // Spread where the ship could be by its orbit speed, but only through free cells, then keep what lands in a lane.
@@ -493,12 +501,6 @@ const shootable = (rocks, d, back) => rocks.filter(q => !FAIR_NO_SHOOT.includes(
  *  closes the way to a pickup can be a gate far in front of it. */
 const inFrontOf = (rocks, pick) => rocks.filter(q => !FAIR_NO_SHOOT.includes(q.kind) && q.depth <= pick.depth + 0.5)
   .sort((x, y) => Math.abs(wrap(x.angle - pick.angle)) - Math.abs(wrap(y.angle - pick.angle)) || y.depth - x.depth).slice(0, FAIR_SHOT_TRIES);
-/** True when the lanes near depth d are fine with these rocks: no dead end or wall within a slice or two of it. Runs the
- *  whole pattern, because where the ship can be at d depends on everything in front of it. */
-function clearNear(rocks, d) {
-  const L = fairLanes(rocks), hits = ([a, b]) => b >= d - 0.25 && a <= d + 0.25;
-  return !L.unreachable.some(hits) && !L.noLane.some(hits);
-}
 /** Shooting through ("shoot the lone Basic rock out of a gap", Waves decision 2026-12-21): a wall with no lane, a lane
  *  the ship can't reach in time or a pickup it can't reach counts as fine when the gun can break one rock that opens it
  *  in time (shotPlan) with the ship lined up under it (linedUp). Problems are taken front first, one rock each; the gun
@@ -509,14 +511,25 @@ function shootGates(p) {
   let rocks = p.pieces.filter(blocksShip); const shots = [], short = [], busy = [], tried = new Set();
   const planFor = q => { const n = shotPlan(q); const until = Math.max(-Infinity, ...busy.filter(b => b.from < n.to && b.to > n.from).map(b => b.to)); return until > n.from ? shotPlan(q, until) : n; };
   const shoot = (q, d, plan) => { rocks = rocks.filter(x => x !== q); busy.push(plan); shots.push([p.pieces.indexOf(q), r2(d), plan.need]); };
-  // Of the rocks that would open a problem, shoot the first that fits; else remember the closest miss for the warning.
-  const tryShots = (opens, d, Lwithout) => {
-    let miss = null;
+  // Of the rocks that could open a problem (opens), shoot the first the gun can break in time with the ship lined up (on
+  // the full pass L: lining up happens in front of the rock) and whose removal passes good(q), a local lane re-check;
+  // else the first that only fails good when fallbackOk; else remember the closest miss for the warning. The cheap gun
+  // check runs first, the lane re-check only for rocks that pass it.
+  const tryShots = (opens, d, L, good = () => true, fallbackOk = true) => {
+    let miss = null, fallback = null; const misses = [];
     for (const q of opens) {
-      const plan = planFor(q), L = Lwithout(q);
-      if (plan.ok && linedUp(q, plan, L)) { shoot(q, d, plan); return true; }
-      if (!miss || plan.fit / plan.need > miss[3] / miss[2]) miss = [p.pieces.indexOf(q), r2(d), plan.need, plan.fit];
+      const plan = planFor(q);
+      if (plan.ok) {
+        if (linedUp(q, plan, L)) { if (good(q)) { shoot(q, d, plan); return true; } if (fallbackOk && !fallback) fallback = [q, plan]; continue; }
+        if (!fallbackOk && !good(q)) continue;   // it doesn't open this problem at all: not a miss worth reporting
+      }
+      if (fallbackOk) { if (!miss || plan.fit / plan.need > miss[3] / miss[2]) miss = [p.pieces.indexOf(q), r2(d), plan.need, plan.fit]; }
+      else misses.push([q, plan]);
     }
+    if (fallback) { shoot(fallback[0], d, fallback[1]); return true; }
+    // Candidates not known to open the problem: report the closest miss that would open it, checking the closest first.
+    misses.sort((x, y) => y[1].fit / y[1].need - x[1].fit / x[1].need);
+    for (const [q, plan] of misses) if (good(q)) { miss = [p.pieces.indexOf(q), r2(d), plan.need, plan.fit]; break; }
     if (miss) short.push(miss);
     return false;
   };
@@ -525,26 +538,27 @@ function shootGates(p) {
     const wall = L.noLane.find(([a]) => !tried.has('w' + a));
     if (wall) {
       const [a, b] = wall; tried.add('w' + a);
-      // Rocks whose removal opens the wall; those whose gap also leads on (no dead end soon after) come first.
+      // Rocks whose removal opens the wall; one whose gap also leads on (no dead end soon after) is preferred.
       const opens = rocks.filter(q => !FAIR_NO_SHOOT.includes(q.kind) && Math.abs(q.depth - (a + b) / 2) <= (footOf(q) / 2 + FAIR_SHIP_RADIUS) / zScale() + (b - a) / 2
         && lanesFrom(rocks.filter(x => x !== q), a, b));
-      const cache = new Map(), without = q => cache.get(q) || (cache.set(q, fairLanes(rocks.filter(x => x !== q))), cache.get(q));
-      const leadsOn = q => !without(q).unreachable.some(([u]) => u >= a && u <= b + FAIR_SHOT_BACK);
-      tryShots(opens.length > 1 ? [...opens.filter(leadsOn), ...opens.filter(q => !leadsOn(q))] : opens, (a + b) / 2, without);
+      const from = a - 0.5, to = b + FAIR_SHOT_BACK, start = maskAt(L, from);
+      const leadsOn = q => !fairLanes(rocks.filter(x => x !== q), { from, to, start }).unreachable.some(([u]) => u >= a && u <= to);
+      tryShots(opens, (a + b) / 2, L, leadsOn);
       continue;
     }
     const dead = L.unreachable.find(([a]) => !tried.has('u' + a));
     if (dead) {
       const d = dead[0]; tried.add('u' + d);
-      const without = q => fairLanes(rocks.filter(x => x !== q));
-      tryShots(shootable(rocks, d, FAIR_SHOT_BACK).filter(q => clearNear(rocks.filter(x => x !== q), d)), d, without);
+      const from = d - FAIR_SHOT_BACK - 1, to = d + 0.5, start = maskAt(L, from), hits = ([a, b]) => b >= d - 0.25 && a <= d + 0.25;
+      const opensIt = q => { const Lq = fairLanes(rocks.filter(x => x !== q), { from, to, start }); return !Lq.unreachable.some(hits) && !Lq.noLane.some(hits); };
+      tryShots(shootable(rocks, d, FAIR_SHOT_BACK), d, L, opensIt, false);
       continue;
     }
     const pick = p.pieces.find((q, i) => groupOf(q.kind) === 'Pickup' && !tried.has('p' + i) && !pickupReached(q, L));
     if (pick) {
       tried.add('p' + p.pieces.indexOf(pick));
-      const without = q => fairLanes(rocks.filter(x => x !== q));
-      tryShots(inFrontOf(rocks, pick).filter(q => pickupReached(pick, without(q))), pick.depth, without);
+      const reaches = q => { const from = Math.min(q.depth, pick.depth) - 1, to = pick.depth + 0.2; return pickupReached(pick, fairLanes(rocks.filter(x => x !== q), { from, to, start: maskAt(L, from) })); };
+      tryShots(inFrontOf(rocks, pick), pick.depth, L, reaches, false);
       continue;
     }
     return { rocks, shots, short, L };
@@ -558,8 +572,12 @@ const approachBundlesOf = p => [...new Set(data.pools.flatMap(l => (l.approach |
  *  { noLane, unreachable: depth ranges; pickups: [[pieceIndex, why]]; shots: [[pieceIndex, depth, volleys]] (rocks shot
  *  down); short: [[pieceIndex, depth, need, fit]] (shots that would open a problem but don't fit in time) }. */
 const fairCache = new WeakMap();
+/** What a fairness result depends on: the ship speed, the Gun panel and the pattern's pieces. */
+const fairKey = p => shipSpeed + JSON.stringify(gun) + JSON.stringify(p.pieces);
+/** The cached fairness result if it is still current, else null (the Checks list fills the rest in the background). */
+function fairnessIfReady(p) { const hit = fairCache.get(p); return hit && hit.key === fairKey(p) ? hit.res : null; }
 function fairness(p) {
-  const key = shipSpeed + JSON.stringify(gun) + JSON.stringify(p.pieces), hit = fairCache.get(p);
+  const key = fairKey(p), hit = fairCache.get(p);
   if (hit && (hit.key === key || (drag && drag.moved))) return hit.res;   // while a drag is moving pieces: the last result, re-checked on drop
   const { shots, short, L } = shootGates(p), R = orbit(), pickups = [];
   p.pieces.forEach((q, i) => {
@@ -1250,14 +1268,17 @@ function problems() {
     if (ids.has(p.id)) out.push(['err', `Pattern id "${p.id}" is used twice`, () => go('patterns', i)]); ids.set(p.id, i);
     if (!p.pieces.length) out.push(['warn', `${p.name} has no pieces`, () => go('patterns', i)]);
     else {
-      const fr = fairness(p);
-      if (fr.noLane.length) out.push(['warn', `${p.name}: no safe lane at depth ${depthRangesText(fr.noLane)}`, () => go('patterns', i, undefined, fr.noLane[0][0])]);
-      if (fr.unreachable.length) out.push(['warn', `${p.name}: lane not reachable in time at depth ${depthRangesText(fr.unreachable)} (ship speed ${shipSpeed})`, () => go('patterns', i, undefined, fr.unreachable[0][0])]);
-      const gunTag = () => `level ${gun.level}, ${shotTypeOf().id}, ship speed ${shipSpeed}`;
-      for (const [j, d, need, fit] of fr.short.slice(0, 3)) { const q = p.pieces[j], k = kindOf(q.kind); out.push(['warn', `${p.name}: shooting ${q.name || `${k ? k.label : q.kind} ${j + 1}`} at depth ${d} needs ${need === Infinity ? 'a shot that bounces' : need + ' volley' + (need > 1 ? 's' : '')}, time for ${fit} (${gunTag()})`, () => go('patterns', i, j)]); }
-      const locked = fr.shots.length ? approachBundlesOf(p) : [];
-      if (locked.length) out.push(['warn', `${p.name}: needs a shot at depth ${fr.shots.slice(0, 3).map(x => x[1]).join(', ')} but plays in approach bundle ${locked.join(', ')} (gun locked)`, () => go('patterns', i, fr.shots[0][0])]);
-      for (const [j, why] of fr.pickups) { const q = p.pieces[j], k = kindOf(q.kind); out.push(['warn', `${p.name}: ${q.name || `${k ? k.label : q.kind} ${j + 1}`} ${why}`, () => go('patterns', i, j)]); }
+      const fr = p === pat() ? fairness(p) : fairnessIfReady(p);
+      if (!fr) fairPending.push(p);
+      else {
+        if (fr.noLane.length) out.push(['warn', `${p.name}: no safe lane at depth ${depthRangesText(fr.noLane)}`, () => go('patterns', i, undefined, fr.noLane[0][0])]);
+        if (fr.unreachable.length) out.push(['warn', `${p.name}: lane not reachable in time at depth ${depthRangesText(fr.unreachable)} (ship speed ${shipSpeed})`, () => go('patterns', i, undefined, fr.unreachable[0][0])]);
+        const gunTag = () => `level ${gun.level}, ${shotTypeOf().id}, ship speed ${shipSpeed}`;
+        for (const [j, d, need, fit] of fr.short.slice(0, 3)) { const q = p.pieces[j], k = kindOf(q.kind); out.push(['warn', `${p.name}: shooting ${q.name || `${k ? k.label : q.kind} ${j + 1}`} at depth ${d} needs ${need === Infinity ? 'a shot that bounces' : need + ' volley' + (need > 1 ? 's' : '')}, time for ${fit} (${gunTag()})`, () => go('patterns', i, j)]); }
+        const locked = fr.shots.length ? approachBundlesOf(p) : [];
+        if (locked.length) out.push(['warn', `${p.name}: needs a shot at depth ${fr.shots.slice(0, 3).map(x => x[1]).join(', ')} but plays in approach bundle ${locked.join(', ')} (gun locked)`, () => go('patterns', i, fr.shots[0][0])]);
+        for (const [j, why] of fr.pickups) { const q = p.pieces[j], k = kindOf(q.kind); out.push(['warn', `${p.name}: ${q.name || `${k ? k.label : q.kind} ${j + 1}`} ${why}`, () => go('patterns', i, j)]); }
+      }
     }
     p.pieces.forEach((q, j) => {
       if (!kindOf(q.kind)) out.push(['err', `${p.name}: piece ${j + 1} kind "${q.kind}" is not in the catalog`, () => go('patterns', i, j)]);
@@ -1302,9 +1323,21 @@ function problems() {
   return out;
 }
 function go(t, i, j, depth) { setTab(t); if (t === 'patterns') { pi = i; sel = j === undefined ? new Set() : new Set([j]); fitView(); if (depth !== undefined && span() < sspan() - 1e-6) view = { dmin: r2(depth - 0.5), dmax: r2(depth - 0.5 + span()) }; } else if (t === 'bundles') bi = i; else li = i; renderAll(); }
+/** Patterns whose fairness isn't worked out yet for the current values; checked a few at a time after the list draws. */
+let fairPending = [], fairTimer = null;
+const FAIR_BATCH_MS = 25;                          // background fairness: work per batch before the page gets a frame
 function renderChecks() {
+  fairPending = [];
   const host = $('checks'); host.replaceChildren(); const list = problems();
-  if (!list.length) host.innerHTML = '<li class="ok">No problems</li>';
+  if (fairPending.length) {
+    const li = document.createElement('li'); li.className = 'ok'; li.textContent = `Checking fairness: ${fairPending.length} pattern${fairPending.length > 1 ? 's' : ''} left`; host.append(li);
+    clearTimeout(fairTimer);
+    fairTimer = setTimeout(function batch() {
+      const t0 = performance.now();
+      while (fairPending.length && performance.now() - t0 < FAIR_BATCH_MS) { const p = fairPending.shift(); if (data.patterns.includes(p)) fairness(p); }
+      if (fairPending.length) fairTimer = setTimeout(batch, 0); else if (data) renderChecks();
+    }, 0);
+  } else if (!list.length) host.innerHTML = '<li class="ok">No problems</li>';
   for (const [lv, text, fn] of list.slice(0, 60)) { const li = document.createElement('li'); li.className = lv; li.textContent = text; li.onclick = fn; host.append(li); }
 }
 
