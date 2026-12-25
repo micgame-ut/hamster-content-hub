@@ -192,6 +192,7 @@ svg text{fill:var(--faint);font-size:8px;font-family:system-ui,sans-serif}
       <label title="Damage per projectile (Fire Power stat)">Power <input id="g_firePower" type="number" min="0.1" step="any"></label>
       <label title="Volleys per second before the shot type and approach speed scale it (Fire Rate stat)">Rate <input id="g_fireRate" type="number" min="0.1" step="any"></label>
       <label title="Projectile speed, units per second (Shot Speed stat)">Shot speed <input id="g_shotSpeed" type="number" min="1" step="any"></label>
+      <label title="Shots stop this far ahead of the ship (SO_Lane_Reach; ×1.6 during a Moon Shard boost)">Lane reach <input id="g_laneReach" type="number" min="1" step="any"></label>
       <label title="Basic rock hit points (SpawnableTemplate)">Basic HP <input id="g_basic" type="number" min="0.1" step="any"></label>
       <label title="Armoured and Bonus rock hit points (SpawnableTemplate)">Armoured HP <input id="g_armoured" type="number" min="0.1" step="any"></label>
       <label title="Rock health growth per player level, compounding (0.15 = +15%)">HP / level <input id="g_perLevel" type="number" min="0" step="any"></label>
@@ -366,7 +367,7 @@ let gun = null;
 function gunDefaults() {
   const g = cat.gun || {}, h = cat.rockHealth || {};
   return { shot: g.shot || 'narrow', firePower: g.firePower ?? 1, fireRate: g.fireRate ?? 1.5, shotSpeed: g.shotSpeed ?? 8,
-    basic: h.basic ?? 2, armoured: h.armoured ?? 5, perLevel: h.perLevel ?? 0.15, level: 1, hpScale: 1 };
+    laneReach: g.laneReach ?? 30, basic: h.basic ?? 2, armoured: h.armoured ?? 5, perLevel: h.perLevel ?? 0.15, level: 1, hpScale: 1 };
 }
 /** The chosen shot type's multipliers (catalog gun.shots). */
 const shotTypeOf = () => ((cat.gun || {}).shots || []).find(t => t.id === gun.shot) || { id: gun.shot, count: 1, spread: 0, damage: 1, rate: 1, speed: 1, lifetime: 1.5 };
@@ -383,11 +384,13 @@ function rockHp(q) {
 }
 /** The gun's numbers at the preview's ship speed: damage per volley on one rock of angular width angW (Wide pellets that
  *  miss don't count), volleys per second (fire rate follows the approach speed, Weapons decision 2026-12-15), shot speed
- *  and how far ahead a volley can still meet a rock (shot speed + approach speed, times the shot's lifetime). */
+ *  and how far ahead a rock can be when a volley is fired at it and still be met: the shot meets it at most shot speed ×
+ *  lifetime or the lane reach ahead of the ship (shots stop there), whichever is less. */
 function gunNow(angW = 0) {
   const S = shotTypeOf(), A = approach(), v = gun.shotSpeed * S.speed;
   const hits = (S.count || 1) > 1 && S.spread > 0 ? Math.min(S.count, Math.max(1, Math.round(S.count * angW / S.spread))) : (S.count || 1);
-  return { S, A, v, hits, dmg: gun.firePower * S.damage * hits, rate: gun.fireRate * S.rate * A / (cat.approachSpeed ?? 6), reach: Math.min(spawnDist(), (v + A) * S.lifetime) };
+  const meet = Math.min(v * S.lifetime, gun.laneReach);
+  return { S, A, v, hits, dmg: gun.firePower * S.damage * hits, rate: gun.fireRate * S.rate * A / (cat.approachSpeed ?? 6), reach: Math.min(spawnDist(), meet * (v + A) / v) };
 }
 /** Can the gun break this rock before it reaches the ship? Firing starts when volleys can reach it, or when the gun is
  *  free (busyUntil, a ship depth); every volley must land while the rock is still beyond its touch distance.
@@ -1857,7 +1860,7 @@ function setViewMode(m) { viewMode = m; stored.set('waves.viewMode', m); $('vcha
 $('vchart').onclick = () => setViewMode('chart'); $('vcam').onclick = () => setViewMode('camera');
 setViewMode(viewMode);
 // ---------- gun panel (fairness tuning; session only) ----------
-const GUN_FIELDS = ['level', 'firePower', 'fireRate', 'shotSpeed', 'basic', 'armoured', 'perLevel', 'hpScale'];
+const GUN_FIELDS = ['level', 'firePower', 'fireRate', 'shotSpeed', 'laneReach', 'basic', 'armoured', 'perLevel', 'hpScale'];
 /** Fills the Gun panel from the live values and shows what they mean at the preview's ship speed. */
 function renderGun() {
   if (!gun) return;
@@ -1883,7 +1886,7 @@ for (const k of GUN_FIELDS) {
 }
 $('g_reset').onclick = () => { gun = gunDefaults(); renderGun(); gunChanged(true); };
 $('g_copy').onclick = async () => {
-  const text = `Fairness tuning: shot ${gun.shot}, Fire Power ${gun.firePower}, Fire Rate ${gun.fireRate}, Shot Speed ${gun.shotSpeed}, Basic HP ${gun.basic}, Armoured HP ${gun.armoured}, HP per level ${gun.perLevel}, HP × ${gun.hpScale} (checked at level ${gun.level})`;
+  const text = `Fairness tuning: shot ${gun.shot}, Fire Power ${gun.firePower}, Fire Rate ${gun.fireRate}, Shot Speed ${gun.shotSpeed}, Lane reach ${gun.laneReach}, Basic HP ${gun.basic}, Armoured HP ${gun.armoured}, HP per level ${gun.perLevel}, HP × ${gun.hpScale} (checked at level ${gun.level})`;
   try { await navigator.clipboard.writeText(text); $('g_info').textContent = 'Copied: ' + text; }
   catch { $('g_info').textContent = text; }   // sandboxed frame: no clipboard, so show it to copy by hand
 };
