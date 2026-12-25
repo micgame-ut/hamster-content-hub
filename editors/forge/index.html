@@ -194,6 +194,17 @@ body.nocheck #listTop .chip.on::before{content:none}
 .pcard.land{animation:pland var(--drop) ease-out}
 @keyframes pland{from{transform:scale(1.12);background:#3a3150}to{transform:none}}
 .pcol select{margin:6px;width:auto}
+.row .mk{font-size:10px;margin-left:4px;opacity:.18;filter:grayscale(1)}
+.row .mk.on{opacity:1;filter:none}
+.artchk{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:12px;color:var(--dim);cursor:pointer}
+.artchk input{width:auto;margin:0}
+#gHead{display:flex;align-items:center;gap:12px;margin-bottom:10px;flex-wrap:wrap}
+#gHead h2{margin:0}
+#gBar{flex:0 0 220px;height:8px;background:var(--panel2);border:1px solid var(--line);border-radius:5px;overflow:hidden}
+#gBar i{display:block;height:100%;background:var(--green);transition:width .25s}
+.pcol.done{border-color:#3e6b3e}
+.pcard .art{padding:0 5px;font-size:11px;border:1px solid var(--line);border-radius:4px;background:none;color:var(--faint)}
+.pcard .art.on{color:var(--green);border-color:#3e6b3e}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -207,6 +218,7 @@ body.nocheck #listTop .chip.on::before{content:none}
   <button id="redoBtn" title="Redo (Ctrl+Y)">Redo</button>
   <button id="addBtn">+ New</button>
   <button id="poolsBtn" title="Every pool as a column of item cards: drag a card onto a column to add it, × to take it out">Pools</button>
+  <button id="progressBtn" title="Which items are finished: mechanic built (Status In game or Keep), art built, or both">Progress</button>
   <button id="weightsBtn" title="Per-constellation item weighting: which tags show up more often where">Weights</button>
   <button id="helpBtn">How it works</button>
   </header>
@@ -261,6 +273,10 @@ body.nocheck #listTop .chip.on::before{content:none}
   <div id="pHead"><h2>Pool board</h2><span class="note">Source pools, then constellations from the route plan. A star in a constellation with a pool draws only from it. Drag a card onto a column to add it there (it stays where it was too); × takes it out; click a card to edit it.</span><span class="sp" style="flex:1"></span><button id="pClose">Close</button></div>
   <div id="pCols"></div>
 </div></div>
+<div class="modal" id="progress"><div style="max-width:none;width:100%;height:100%;max-height:none;display:flex;flex-direction:column">
+  <div id="gHead"><h2>Progress</h2><span id="gSum" class="note"></span><div id="gBar"><i></i></div><span class="note">Mechanic built = Status In game or Keep. Art built = the Art built box. Art ✓ on a card toggles it; click a card to edit it.</span><span style="flex:1"></span><button id="gClose">Close</button></div>
+  <div id="gCols" style="flex:1;display:flex;gap:10px;overflow:auto;padding-bottom:6px"></div>
+</div></div>
 <div class="modal" id="help"><div>
   <h2>How it works</h2>
   <p><b>Edit</b> items on the right; every change shows in the hub's Changes panel, and Undo / Redo cover the last 50 edits. Ids never change when you rename, so Unity keeps matching the same asset.</p>
@@ -306,7 +322,9 @@ const KIND = Object.fromEntries(KINDS.map(k => [k.k, k]));
 const POOLS = [['LevelUp','Level-up'],['Planet','Planet'],['WarpGate','Warp gate'],['WarpRings','Warp rings'],['Boss','Boss'],['Shop','Shop'],['Placed','Placed'],['Start','Start']];
 const POOL_L = Object.fromEntries(POOLS);
 const POOL_SOURCES = ['LevelUp','Planet','Start','WarpGate','WarpRings','Boss','Shop','Placed']; // Pool board: source columns, in order
-const POOL_CARD_DROP_MS = 180;                                                                     // Pool board: card settle after a drop
+const POOL_CARD_DROP_MS = 180;
+const PROGRESS_COLUMNS = [['done','Done'],['mech','Mechanic only'],['art','Art only'],['none','Not started']]; // Progress board columns, in order
+const MECHANIC_DONE = ['InGame','Keep'];                                                                     // statuses that count as mechanic built                                                                     // Pool board: card settle after a drop
 const STATUSES = [['Idea','Idea'],['Port','Port'],['InGame','In game'],['Keep','Keep'],['Cut','Cut']];
 const STATUS_L = Object.fromEntries(STATUSES);
 const SLOTS = ['None','Nose','Wings','Rear','Top','Gun'];
@@ -328,7 +346,7 @@ const statName = id => (STAT[id] && STAT[id].name) || id;
 const round = (v, d = 2) => +(+v).toFixed(d);
 function toast(t){ const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
 function blankItem(kind){
-  return { id:'', name:'', kind, effect:'', perLevel:'', pools:[], constellations:[], tier: kind === 'StatLevelUp' || kind === 'ItemLevelUp' ? '' : 'Standard', charge: kind === 'Active' ? 2 : 0,
+  return { id:'', name:'', kind, effect:'', perLevel:'', pools:[], constellations:[], artDone:false, tier: kind === 'StatLevelUp' || kind === 'ItemLevelUp' ? '' : 'Standard', charge: kind === 'Active' ? 2 : 0,
     stats:[], levelStats:[], tags:[], visual:{ slot:'None', shape:'', color:'#e8e2d0', boltMark:'None', look:'' }, behaviourId:'', status:'Idea', notes:'', asset:'', art:'' };
 }
 function normalize(it){
@@ -336,6 +354,7 @@ function normalize(it){
   const o = Object.assign(b, it);
   o.visual = Object.assign(blankItem('Item').visual, it.visual || {});
   for (const k of ['pools','constellations','tags','stats','levelStats']) if (!Array.isArray(o[k])) o[k] = [];
+  o.artDone = o.artDone === true;
   return o;
 }
 
@@ -430,8 +449,10 @@ function exportItem(it){
     stats:it.stats.map(s), levelStats:it.levelStats.map(s), tags:it.tags.slice(),
     visual:{ slot:it.visual.slot, shape:it.visual.shape, color:it.visual.color, boltMark:it.visual.boltMark, look:it.visual.look || '' },
     behaviourId:it.behaviourId, status:it.status, notes:it.notes, asset:it.asset || '', art:it.art || '' };
-  if (it.constellations.length) { const o = {}; for (const [k, v] of Object.entries(out)) { o[k] = v; if (k === 'pools') o.constellations = it.constellations.slice(); } return o; }
-  return out;
+  let res = out;
+  if (it.constellations.length) { res = {}; for (const [k, v] of Object.entries(out)) { res[k] = v; if (k === 'pools') res.constellations = it.constellations.slice(); } }
+  if (it.artDone) { const o = {}; for (const [k, v] of Object.entries(res)) { o[k] = v; if (k === 'status') o.artDone = true; } res = o; }
+  return res;
 }
 /** StatEffect.ValueAt: Flat and PercentAdd scale with the count, PercentMult compounds. */
 const valueAt = (r, n) => n <= 0 ? 0 : r.kind === 'PercentMult' ? Math.pow(1 + +r.value, n) - 1 : +r.value * n;
@@ -553,7 +574,7 @@ function renderListRows(){
       const w = validate(it);
       html += '<div class="row' + (it.id === sel ? ' sel' : '') + '" data-id="' + esc(it.id) + '" draggable="true">' +
         '<span class="dot" style="background:' + kd.c + '"></span>' +
-        '<div><div class="nm">' + esc(it.name || '(no name)') + (w.length ? ' <span class="warn" title="' + esc(w.join('\n')) + '">⚠</span>' : '') + '</div>' +
+        '<div><div class="nm">' + esc(it.name || '(no name)') + '<span class="mk' + (mechDone(it) ? ' on' : '') + '" title="Mechanic ' + (mechDone(it) ? 'built' : 'not built') + '">⚙</span><span class="mk' + (it.artDone ? ' on' : '') + '" title="Art ' + (it.artDone ? 'built' : 'not built') + '">🎨</span>' + (w.length ? ' <span class="warn" title="' + esc(w.join('\n')) + '">⚠</span>' : '') + '</div>' +
         '<div class="sub">' + esc([it.pools.map(p => POOL_L[p] || p).join(', '), it.tier, STATUS_L[it.status] || it.status].filter(Boolean).join(' · ')) + '</div></div>' +
         (it.kind === 'ItemLevelUp' ? '' : '<button class="mini add" data-bench="' + esc(it.id) + '" title="Add to bench">+</button>') + '</div>';
     }
@@ -586,6 +607,7 @@ function renderEditor(){
   h += '<div class="idline">id <code>' + esc(it.id) + '</code><button class="mini" id="copyId">Copy</button><span>· stays the same when renamed</span></div>';
   h += '<div class="two" style="margin-top:8px">' + field('Kind', '<select data-f="kind">' + opt(KINDS.map(k => [k.k, k.l]), it.kind) + '</select>') +
     field('Status', '<select data-f="status">' + opt(STATUSES, it.status) + '</select>') + '</div>';
+  h += '<label class="artchk"><input type="checkbox" id="artDone"' + (it.artDone ? ' checked' : '') + '> Art built <span class="note">(card art, part and bolt look finished)</span></label>';
   h += field('Effect', '<textarea data-f="effect">' + esc(it.effect) + '</textarea>');
   if (it.kind !== 'ItemLevelUp'){
     const u = artUrl(it.art);
@@ -971,6 +993,28 @@ function renderWeights(){
 }
 /** After a weighting edit: redraw the panel and the card, and send it to the hub. */
 function weightsChanged(){ renderWeights(); renderCard(); save(); }
+/** Mechanic built: Status In game or Keep (MECHANIC_DONE). */
+function mechDone(it){ return MECHANIC_DONE.includes(it.status); }
+/** Progress column of an item: done, mech, art or none. */
+function progressOf(it){ const m = mechDone(it), a = it.artDone; return m && a ? 'done' : m ? 'mech' : a ? 'art' : 'none'; }
+/** Draws the Progress board: Cut items left out, one column per PROGRESS_COLUMNS entry, a done bar on top. */
+function renderProgress(){
+  const live = items.filter(it => it.status !== 'Cut'), cut = items.length - live.length;
+  const done = live.filter(it => progressOf(it) === 'done').length;
+  $('#gSum').textContent = done + ' of ' + live.length + ' done' + (cut ? ' · ' + cut + ' cut, not counted' : '');
+  $('#gBar i').style.width = (live.length ? 100 * done / live.length : 0) + '%';
+  $('#gCols').innerHTML = PROGRESS_COLUMNS.map(([key, label]) => {
+    const inCol = live.filter(it => progressOf(it) === key);
+    return '<div class="pcol' + (key === 'done' ? ' done' : '') + '" style="flex:1 1 0;min-width:200px"><h3><span>' + esc(label) + '</span><span class="n">' + inCol.length + '</span></h3><div class="pcards">' +
+      inCol.map(it => { const kd = KIND[it.kind] || { c:'#9a93ad' };
+        return '<div class="pcard" data-id="' + esc(it.id) + '" style="--kc:' + kd.c + '" title="' + esc((kd.l || it.kind) + ' · ' + (STATUS_L[it.status] || it.status) + (it.effect ? ' — ' + it.effect : '')) + '">' +
+          '<span class="nm">' + esc(it.name || it.id) + '</span><span class="tr">' + esc(STATUS_L[it.status] || it.status) + '</span>' +
+          '<button class="art' + (it.artDone ? ' on' : '') + '" data-art="' + esc(it.id) + '" title="Art built: click to toggle">Art ✓</button></div>'; }).join('') +
+      '</div></div>';
+  }).join('');
+}
+/** Toggles an item's Art built flag as one undo step. */
+function toggleArt(id){ const it = items.find(i => i.id === id); if (!it) return; commit(() => { it.artDone = !it.artDone; }); }
 /** True when the item lists the constellation (case ignored, as the game compares aliases). */
 function hasCon(it, c){ return it.constellations.some(x => x.toLowerCase() === String(c).toLowerCase()); }
 /** Constellations to offer: the route plan's, then any items already list that the plan lacks. */
@@ -1181,6 +1225,7 @@ function render(how){
   renderList(); renderBench(); syncView(); renderCard();
   $('#undoBtn').disabled = !undoStack.length; $('#redoBtn').disabled = !redoStack.length;
   if ($('#pools').style.display === 'grid') renderPools(); // undo and redo redraw the board too
+  if ($('#progress').style.display === 'grid') renderProgress();
 }
 
 /* ---------- events ---------- */
@@ -1218,6 +1263,7 @@ ed.addEventListener('input', e => {
 ed.addEventListener('change', e => {
   const it = items.find(i => i.id === sel); if (!it) return; const t = e.target;
   if (t.id === 'artFile'){ useImage(t.files && t.files[0]); return; }
+  if (t.id === 'artDone'){ commit(() => { it.artDone = t.checked; }); return; }
   if (t.tagName !== 'SELECT') { if (t.dataset.f || t.dataset.s || t.dataset.v) renderEditor(); return; }
   if (t.dataset.f) commit(() => setField(it, t.dataset.f, t.value));
   else if (t.dataset.v) commit(() => { it.visual[t.dataset.v] = t.value; });
@@ -1309,6 +1355,13 @@ window.addEventListener('message', e => { if (e.source === parent && e.data && e
 $('#helpClose').addEventListener('click', () => $('#help').style.display = 'none');
 $('#poolsBtn').addEventListener('click', () => { renderPools(); $('#pools').style.display = 'grid'; });
 $('#pClose').addEventListener('click', () => $('#pools').style.display = 'none');
+$('#progressBtn').addEventListener('click', () => { renderProgress(); $('#progress').style.display = 'grid'; });
+$('#gClose').addEventListener('click', () => $('#progress').style.display = 'none');
+$('#gCols').addEventListener('click', e => {
+  const a = e.target.closest('[data-art]'); if (a) { toggleArt(a.dataset.art); return; }
+  const c = e.target.closest('.pcard'); if (!c) return;
+  sel = c.dataset.id; mode = 'item'; $('#progress').style.display = 'none'; save(); render('all');
+});
 $('#pCols').addEventListener('click', e => {
   const x = e.target.closest('[data-out]');
   if (x) { setInPool(x.dataset.out, x.closest('[data-col]').dataset.col, false); return; }
